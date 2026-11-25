@@ -20,6 +20,7 @@ Remote side (`remote/`): `init_fields.py` writes a 1-D isentropic initial field.
 | T3 | LOX/RP-1 frozen-at-throat real gas (RocketCEA). OpenFOAM uses a JANAF cp(T) fitted to the frozen CEA expansion |
 | T4 | k-ω SST + Spalding wall function: BL θ, δ* and Cf against rockmoc's integral BL and TN D-5377 surveys, BL-corrected production contour, sea-level separation (Schmucker) with a plume domain |
 | T5 | annular aerospike (Lee/Vernacchia spike, ε=8, γ=1.25), inviscid, quiescent ambient: spike wall p and M, Cf (CFD control volume vs rockmoc), exit-Mach uniformity, base pressure. Design, pa=3pe, pa=0.3pe, 25 % truncated. `spike.py` (5-block external-flow mesh; `py -3.12 cfd_validation/spike.py compare` -> `results/spike/`) |
+| T6 | v1.0.x designers, wall-resolved: first cell for y+ ≤ 1 from a compressible flat-plate estimate (Eckert T*), ≥ 20-cell inflation stack (growth ≤ 1.15) covering 1.3 δ, low-Re wall BCs; CFD y+ checked on every wall face. Truncated-spike base pressure, spike/plug/E-D NPR sweeps, dual-bell modes + ramp hysteresis, optimiser ranking, Back–Massier–Gier wall heat flux. `t6.py` (`layers`, `compare` -> `results/t6/`) |
 
 Not covered yet: two-phase flow, finite-rate/equilibrium chemistry in CFD.
 

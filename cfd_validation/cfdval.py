@@ -103,6 +103,8 @@ class Case:
     breaks: list[float] = field(default_factory=list)
     mesher: object = None  # custom mesh(case, path) -> (ncell, nr, g), e.g. spike.mesh_spike
     inlet_angle: float = 0.0  # throat-mode inflow angle from +x [rad]
+    nproc: int = NP  # 1 = serial (small meshes: MPI overhead > gain)
+    t_plume: float | None = None  # override of the plume settling time added to endTime [s]
     ref: dict = field(default_factory=dict)
 
 
@@ -316,8 +318,11 @@ def build_cases() -> list[Case]:
         c.plume = {"pa": 101325.0, "Ta": 300.0}
         add(c)
     from spike import spike_cases
+    from t6 import t6_cases
 
-    return cs + spike_cases()
+    from t7 import t7_cases
+
+    return cs + spike_cases() + t6_cases() + t7_cases()
 
 
 def ref5_breaks(w, d):
@@ -438,6 +443,9 @@ def radial_grading(case, nr):
     axial blocks share it; dy grows with r downstream where y+ is lower anyway)."""
     if not case.viscous:
         return 0.5
+    if "yplus" in case.viscous:  # wall-resolved stack from the BL estimate (wall_layers)
+        L = case.viscous["layers"]
+        return layer_grading(L, nr - L["n"])
     nw = nr // 2
     gw = grading_for(case.viscous["dy_wall"] / (0.25 * case.Rt), nw)
     return f"((0.75 {nr - nw} 1) (0.25 {nw} {gw:.6g}))"
@@ -477,9 +485,9 @@ def mesh(case: Case, path: Path):
     ncell = nx_tot * nr
     if case.plume:
         xe, Re = x[-1], r[-1]
-        Lp, Rf = 5.0 * Re, 3.5 * Re
+        Lp, Rf = case.plume.get("Lp", 5.0) * Re, case.plume.get("Rf", 3.5) * Re
         dx_e = case.ar * Re / nr
-        nxp = max(20, round(case.scale * 70))
+        nxp = case.plume.get("nxp") or max(20, round(case.scale * 70))
         gx = grading_ratio(Lp, nxp, dx_e)
         no = max(10, round(case.scale * 40))
         if case.viscous:
@@ -499,6 +507,98 @@ def mesh(case: Case, path: Path):
               "front": "empty" if case.planar else "wedge", "back": "empty" if case.planar else "wedge"}
     b.write(path / "system" / "blockMeshDict", ptypes)
     return ncell, nr, g
+
+
+def wall_layers(s, M, h, gas: Gas, p0, T0, Tw=None, yplus=1.0, q_max=1.15, n_min=20, cover=1.3):
+    """Wall-resolved inflation stack for a target y+.
+
+    Edge state from the wall Mach M(s) (isentropic), compressible turbulent flat plate
+    with the Eckert reference temperature T* = Te(1 + 0.032 Me² + 0.58 (Tw/Te − 1)):
+      c_f = 0.0592 Re*^-0.2,  δ = 0.37 s Re*^-0.2,  τ_w = c_f ½ ρ* Ue²   (Re* = ρ* Ue s / μ*)
+      y1 = y+ μ_w / (ρ_w u_τ),  u_τ = sqrt(τ_w/ρ_w),  Tw = adiabatic (r = 0.89) unless given.
+    s = run length from the BL origin, h = local height spanned by the relative grading.
+    Flat-plate c_f is high for accelerating nozzle flow, so y1 is conservative (y+ ≤ target).
+    Stack: growth q ≤ q_max, ≥ n_min cells, thickness ≥ cover·δ. Returns fractions of h.
+    """
+    g, R = gas.gamma, gas.R
+    As, Ts = gas.sutherland
+
+    def mu(T):
+        return As * T**1.5 / (T + Ts)
+
+    s, M, h = (np.asarray(a, float) for a in (s, M, h))
+    Tw = None if Tw is None else np.broadcast_to(np.asarray(Tw, float), s.shape)
+    k = s > 0.02 * s[-1]  # leading-edge singularity at the BL origin
+    s, M, h = s[k], np.maximum(M[k], 0.05), h[k]
+    Te = T0 / (1 + 0.5 * (g - 1) * M**2)
+    pe = p0 * (Te / T0) ** (g / (g - 1))
+    Ue = M * np.sqrt(g * R * Te)
+    Tw = Te * (1 + 0.89 * 0.5 * (g - 1) * M**2) if Tw is None else Tw[k]
+    Tr = Te * (1 + 0.032 * M**2 + 0.58 * (Tw / Te - 1))
+    rr = pe / (R * Tr)
+    Re = rr * Ue * s / mu(Tr)
+    tau = 0.0592 * Re**-0.2 * 0.5 * rr * Ue**2
+    delta = 0.37 * s * Re**-0.2
+    rw = pe / (R * Tw)
+    y1 = yplus * mu(Tw) / (rw * np.sqrt(tau / rw))
+    y1f = float(np.min(y1 / h))
+    zone = float(min(0.45, np.max(cover * delta / h)))
+    n = max(n_min, math.ceil(math.log(1 + zone * (q_max - 1) / y1f) / math.log(q_max)))
+    lo, hi = 1.0 + 1e-9, q_max  # growth that fills `zone` with n cells from y1f
+    for _ in range(100):
+        q = 0.5 * (lo + hi)
+        lo, hi = (q, hi) if y1f * (q**n - 1) / (q - 1) < zone else (lo, q)
+    i = int(np.argmin(y1 / h))
+    return {"y1_frac": y1f, "zone": zone, "n": n, "q": q, "y1_min_m": float(np.min(y1)),
+            "y1_at_bind_m": float(y1[i]), "s_bind": float(s[i]), "delta_max_m": float(np.max(delta)),
+            "yplus": yplus, "s": s.tolist(), "tau": tau.tolist()}
+
+
+def layer_grading(L, n_core, wall_first=False):
+    """blockMesh multi-grading: core cells sized to blend into the top of the wall stack."""
+    n, q, y1f, zone = L["n"], L["q"], L["y1_frac"], L["zone"]
+    d_top = y1f * q ** (n - 1)
+    Lc = 1 - zone
+    gc = 1.0 if d_top * n_core >= Lc else grading_ratio(Lc, n_core, d_top)  # growth away from the wall
+    gw = q ** (n - 1)
+    if wall_first:
+        return f"(({zone:.6g} {n} {gw:.6g}) ({Lc:.6g} {n_core} {gc:.6g}))"
+    return f"(({Lc:.6g} {n_core} {1 / gc:.6g}) ({zone:.6g} {n} {1 / gw:.6g}))"
+
+
+def bell_layers(case: Case, yplus=1.0, **kw):
+    """wall_layers for a bell/cone wall: 1-D Mach from A/A*, h = r (axis->wall grading)."""
+    x, r = np.asarray(case.wall_x), np.asarray(case.wall_r)
+    g, p = case.gas.gamma, 2 if not case.planar else 1
+    from scipy.optimize import brentq
+
+    def area(M):
+        return (1 / M) * ((2 / (g + 1)) * (1 + 0.5 * (g - 1) * M * M)) ** ((g + 1) / (2 * (g - 1)))
+
+    eps = np.maximum((r / case.Rt) ** p, 1 + 1e-9)
+    M = np.array([brentq(lambda m: area(m) - e, 1.0, 60) if xi >= 0 else brentq(lambda m: area(m) - e, 1e-4, 1.0)
+                  for xi, e in zip(x, eps)])
+    if case.mode == "throat":
+        M = np.maximum(M, case.inlet[0])
+        T0 = case.inlet[2] * (1 + 0.5 * (g - 1) * case.inlet[0] ** 2)
+        p0 = case.inlet[1] * (T0 / case.inlet[2]) ** (g / (g - 1))
+    else:
+        T0, p0 = case.T0, case.p0
+    s = np.concatenate([[0], np.cumsum(np.hypot(np.diff(x), np.diff(r)))])
+    Tw = case.viscous.get("Tw")
+    if isinstance(Tw, (list, tuple)):
+        Tw = np.interp(x, *Tw)
+    return wall_layers(s, M, r, case.gas, p0, T0, Tw=Tw, yplus=yplus, **kw)
+
+
+def resolve_walls(case: Case, yplus=1.0, n_core=None, **kw) -> Case:
+    """Switch a viscous case to a wall-resolved mesh (y+ ≤ target, low-Re wall BCs)."""
+    L = bell_layers(case, yplus, **kw)
+    case.viscous.update(yplus=yplus, layers=L)
+    case.nr = (n_core or max(40, case.nr // 2)) + L["n"]
+    case.scale = 1.0
+    case.ref["mesh_layers"] = {k: v for k, v in L.items() if k not in ("s", "tau")}
+    return case
 
 
 def grading_ratio(L, n, d0):
@@ -581,7 +681,7 @@ def write_case(case: Case) -> dict:
     t_ft = float(np.sum(np.diff(xs) / u[:-1]))
     end = case.n_ft * t_ft
     if case.plume:
-        end += 4.0 * 5.0 * case.wall_r[-1] / (0.9 * a0)
+        end += case.t_plume if case.t_plume is not None else 4.0 * case.plume.get("Lp", 5.0) * case.wall_r[-1] / (0.9 * a0)
     # fields
     if case.mode == "throat":
         Mi, pi, Ti = case.inlet
@@ -597,6 +697,9 @@ def write_case(case: Case) -> dict:
                 "T": f"type inletOutlet; inletValue uniform {Ta}; value uniform {Ta};", "U": "type zeroGradient;"}
         amb = {"p": f"type totalPressure; p0 uniform {pa}; value uniform {pa};", "T": f"type inletOutlet; inletValue uniform {Ta}; value uniform {Ta};",
                "U": "type pressureInletOutletVelocity; value uniform (0 0 0);"}
+        if case.plume.get("ramp"):  # [(fraction of endTime, pa), ...]: slow ambient ramp (dual-bell hysteresis)
+            tab = " ".join(f"({f * end:.6g} {p:.6g})" for f, p in case.plume["ramp"])
+            amb["p"] = f"type uniformTotalPressure; p0 table ({tab}); value uniform {pa};"
     else:
         outl = {k: "type zeroGradient;" for k in ("p", "T", "U")}
         amb = {}
@@ -633,6 +736,9 @@ def write_case(case: Case) -> dict:
               "wall": "type nutUSpaldingWallFunction; value uniform 0;", "ambient": "type calculated; value uniform 0;"}
         ta = {"inlet": "type calculated; value uniform 0;", "outlet": "type calculated; value uniform 0;",
               "wall": "type compressible::alphatWallFunction; Prt 0.85; value uniform 0;", "ambient": "type calculated; value uniform 0;"}
+        if "yplus" in case.viscous:  # wall-resolved (y+ ≤ 1): integrate to the wall, no log-law
+            tk["wall"] = "type fixedValue; value uniform 1e-10;"
+            tn["wall"] = "type nutLowReWallFunction; value uniform 0;"
         wr(d / "0/k", field_file(case, "volScalarField", "k", "[0 2 -2 0 0 0 0]", k0, tk))
         wr(d / "0/omega", field_file(case, "volScalarField", "omega", "[0 0 -1 0 0 0 0]", om0, to))
         wr(d / "0/nut", field_file(case, "volScalarField", "nut", "[0 2 -1 0 0 0 0]", 0, tn))
@@ -650,7 +756,11 @@ def write_case(case: Case) -> dict:
     if vis:
         fo += """    wallShearStress { type wallShearStress; libs (fieldFunctionObjects); patches (wall); writeControl writeTime; log false; }
     yPlus { type yPlus; libs (fieldFunctionObjects); writeControl writeTime; log false; }
+    wallHeatFlux { type wallHeatFlux; libs (fieldFunctionObjects); patches (wall); writeControl writeTime; log false; }
 """
+    if case.ref.get("probes"):  # wall-pressure history (dual-bell transition)
+        pts = " ".join(f"({x:.6g} {r:.6g} 0)" for x, r in case.ref["probes"])
+        fo += f"    probes {{ type probes; libs (sampling); writeControl timeStep; writeInterval 20; fields (p); probeLocations ({pts}); }}\n"
     wr(d / "system/controlDict", hdr("dictionary", "controlDict") +
        f"application rhoCentralFoamAxi;\nstartFrom latestTime;\nstartTime 0;\nstopAt endTime;\nendTime {end:.6g};\ndeltaT 1e-10;\n"
        f"writeControl adjustable;\nwriteInterval {end / 4:.6g};\npurgeWrite 2;\nwriteFormat ascii;\nwritePrecision 8;\n"
@@ -665,12 +775,13 @@ def write_case(case: Case) -> dict:
     wr(d / "system/fvSolution", hdr("dictionary", "fvSolution") +
        'solvers\n{\n    "(rho|rhoU|rhoE)" { solver diagonal; }\n    U { solver smoothSolver; smoother GaussSeidel; nSweeps 2; tolerance 1e-09; relTol 0.01; }\n'
        '    e { $U; tolerance 1e-10; relTol 0; }\n    "(k|omega)" { $U; tolerance 1e-10; relTol 0; }\n}\n')
-    wr(d / "system/decomposeParDict", hdr("dictionary", "decomposeParDict") + f"numberOfSubdomains {NP};\nmethod scotch;\n")
+    wr(d / "system/decomposeParDict", hdr("dictionary", "decomposeParDict") + f"numberOfSubdomains {case.nproc};\nmethod scotch;\n")
     meta = {"name": case.name, "planar": case.planar, "mode": case.mode, "wall_x": case.wall_x.tolist(), "wall_r": case.wall_r.tolist(),
             "Rt": case.Rt, "gamma_init": g_, "R_init": gas.R, "p0": case.p0, "T0": case.T0, "plume": case.plume,
             "inlet_M": case.inlet[0] if case.inlet else None, "inlet_p": case.inlet[1] if case.inlet else None,
             "inlet_T": case.inlet[2] if case.inlet else None, "Tw_profile": Tw if (vis and isinstance(Tw, (list, tuple))) else None,
-            "ncell": ncell, "endTime": end, "spike": case.mesher is not None}
+            "ncell": ncell, "endTime": end, "spike": case.mesher is not None,
+            "nproc": case.nproc, "est_h": end * case.ref["wall_s_per_s"] / 3600 if "wall_s_per_s" in case.ref else None}
     wr(d / "meta.json", json.dumps(meta))
     ref = {**case.ref, "title": case.title, "tier": case.tier, "Rt": case.Rt, "p0": case.p0, "T0": case.T0, "gamma": gas.gamma,
            "R": gas.R, "table": gas.table, "planar": case.planar, "mode": case.mode, "viscous": vis, "plume": case.plume,
@@ -693,9 +804,14 @@ checkMesh > log.checkMesh 2>&1
 postProcess -func writeCellCentres -time 0 > log.cc 2>&1 || fail cellCentres
 ~/venv/bin/python ../init_fields.py . > log.init 2>&1 || fail init
 rm -f 0/C 0/Cx 0/Cy 0/Cz 0/V
-decomposePar -force > log.decompose 2>&1 || fail decompose
-mpirun --bind-to none -np 8 rhoCentralFoamAxi -parallel > log.solver 2>&1 || fail solver
-reconstructPar -latestTime > log.reconstruct 2>&1 || fail reconstruct
+NP=$(grep -oP 'numberOfSubdomains \K[0-9]+' system/decomposeParDict)
+if [ "$NP" = 1 ]; then
+  taskset -c ${1%%,*} rhoCentralFoamAxi > log.solver 2>&1 || fail solver
+else
+  decomposePar -force > log.decompose 2>&1 || fail decompose
+  mpirun --bind-to none -np $NP rhoCentralFoamAxi -parallel > log.solver 2>&1 || fail solver
+  reconstructPar -latestTime > log.reconstruct 2>&1 || fail reconstruct
+fi
 ~/venv/bin/python ../extract.py . > log.extract 2>&1 || fail extract
 rm -rf processor*
 touch DONE
@@ -725,8 +841,14 @@ def launch(names):
     for n in order:
         m = json.loads((CASES_DIR / n / "meta.json").read_text())
         cost[n] = m["ncell"] * (3.0 if json.loads((CASES_DIR / n / "ref.json").read_text())["viscous"] else 1.0) * (m["ncell"] ** 0.5)
-    lanes = {"A": [], "B": []}
-    load = {"A": 0.0, "B": 0.0}
+    metas = {n: json.loads((CASES_DIR / n / "meta.json").read_text()) for n in order}
+    lane_cpus = LANES
+    if all(m.get("nproc") == 1 for m in metas.values()):  # serial cases: one per physical core
+        lane_cpus = {f"S{i}": str(2 * i) for i in range(16)}
+        cost = {n: m.get("est_h") or cost[n] for n, m in metas.items()}
+        order = sorted(order, key=lambda n: -cost[n])  # longest first (LPT)
+    lanes = {k: [] for k in lane_cpus}
+    load = {k: 0.0 for k in lane_cpus}
     for n in order:  # keep given priority order, assign to lighter lane
         k = min(load, key=load.get)
         lanes[k].append(n)
@@ -743,7 +865,7 @@ def launch(names):
         if not cs:
             continue
         p = Path(tempfile.gettempdir()) / f"lane{k}.sh"
-        p.open("w", newline="\n").write(lane_script(cs, LANES[k], k))
+        p.open("w", newline="\n").write(lane_script(cs, lane_cpus[k], k))
         rr.wsl(f"mkdir -p {REMOTE}/lane{k}")
         rr.run(f"cfdval/lane{k}", str(p))
         print(f"lane {k}: {' '.join(cs)}")

@@ -66,5 +66,10 @@ for name in ("flowRates", "flowRateOut"):
         rows = [l.split() for f in fs for l in f.read_text().splitlines() if l and not l.startswith("#")]
         out["h_" + name] = np.array(rows, dtype=float)
 
+pf = sorted((case / "postProcessing" / "probes").glob("*/p"))
+if pf:  # columns: time, p at each probe
+    rows = [l.split() for f in pf for l in f.read_text().splitlines() if l and not l.startswith("#")]
+    out["h_probes"] = np.array(rows, dtype=float)
+
 np.savez_compressed(case / "cfd.npz", **out)
 print("extract ok", {k: np.shape(v) for k, v in out.items() if k.startswith(("c_x", "w_x", "e_x"))})
