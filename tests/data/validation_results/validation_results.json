@@ -1,6 +1,6 @@
 {
   "title": "rockmoc deep multi-regime validation (10+ cited sources)",
-  "generated_utc": "2026-11-21T12:23:29.457519+00:00",
+  "generated_utc": "2026-11-25T20:51:26.337282+00:00",
   "catalog_title": "rockmoc deep validation catalog (10+ cited sources)",
   "sources": {
     "anderson_compressible": {
@@ -1145,7 +1145,7 @@
         {
           "name": "theta_max_below_half_nu_e_deg",
           "reference": null,
-          "solver": 15.041199940321336,
+          "solver": 15.041621408071558,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -1167,7 +1167,7 @@
         {
           "name": "L_over_Rt",
           "reference": null,
-          "solver": 6.37834789820302,
+          "solver": 6.378442378238365,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -1239,7 +1239,7 @@
         {
           "name": "theta_max_below_half_nu_e_deg",
           "reference": null,
-          "solver": 18.376899245066916,
+          "solver": 18.377840220573283,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -1261,7 +1261,7 @@
         {
           "name": "L_over_Rt",
           "reference": null,
-          "solver": 9.75496246734084,
+          "solver": 9.755308839789802,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -1333,7 +1333,7 @@
         {
           "name": "theta_max_below_half_nu_e_deg",
           "reference": null,
-          "solver": 20.445440922202632,
+          "solver": 20.446734781095078,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -1355,7 +1355,7 @@
         {
           "name": "L_over_Rt",
           "reference": null,
-          "solver": 13.859110074285859,
+          "solver": 13.85988865981989,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -1427,7 +1427,7 @@
         {
           "name": "theta_max_below_half_nu_e_deg",
           "reference": null,
-          "solver": 8.199957907329342,
+          "solver": 8.199988433429755,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -1449,7 +1449,7 @@
         {
           "name": "L_over_Rt",
           "reference": null,
-          "solver": 3.5761544125884313,
+          "solver": 3.5761489878276276,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -1521,7 +1521,7 @@
         {
           "name": "theta_max_below_half_nu_e_deg",
           "reference": null,
-          "solver": 15.426644763011828,
+          "solver": 15.427159965555825,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -1543,7 +1543,7 @@
         {
           "name": "L_over_Rt",
           "reference": null,
-          "solver": 8.36870639924501,
+          "solver": 8.368903896939788,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -1615,7 +1615,7 @@
         {
           "name": "theta_max_below_half_nu_e_deg",
           "reference": null,
-          "solver": 20.2578038753729,
+          "solver": 20.259194682103118,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -1637,7 +1637,7 @@
         {
           "name": "L_over_Rt",
           "reference": null,
-          "solver": 16.86500647145774,
+          "solver": 16.866114613864273,
           "error_percent": 0.0,
           "abs_error": null,
           "tol_percent": null,
@@ -2557,9 +2557,9 @@
         {
           "name": "R_corrected_ge_inviscid",
           "reference": 0.12074629226895493,
-          "solver": 0.12284386177577744,
+          "solver": 0.12284396692405272,
           "error_percent": 0.0,
-          "abs_error": 0.002097569506822508,
+          "abs_error": 0.0020976746550977893,
           "tol_percent": null,
           "passed": true,
           "unit": "m",
@@ -2639,7 +2639,7 @@
         {
           "name": "L_mln_m",
           "reference": null,
-          "solver": 0.48772721509883277,
+          "solver": 0.4877523079068446,
           "error_percent": null,
           "abs_error": null,
           "tol_percent": null,
@@ -2718,14 +2718,14 @@
         "comparison": [
           {
             "kind": "mln",
-            "L_m": 0.48772721509883277,
-            "L_over_Rt": 9.754544301976654,
+            "L_m": 0.4877523079068446,
+            "L_over_Rt": 9.755046158136892,
             "area_ratio": 5.831866838679954,
             "Cf_vac": 1.6487280085113096,
             "Isp_vac_s": 237.0834627639599,
             "eta_n": 1.0,
             "eta_div": 1.0,
-            "theta_max_deg": 18.372068609765364,
+            "theta_max_deg": 18.37343555899453,
             "theta_exit_deg": 0.0,
             "exit_radius_m": 0.12074629226895493
           },
