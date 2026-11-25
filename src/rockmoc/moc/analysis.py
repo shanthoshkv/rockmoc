@@ -178,7 +178,7 @@ def analyze_wall(
 
     # Cell orientation: cross((P(a+1,b) − P(a,b)), (P(a,b+1) − P(a,b))) keeps one sign in a
     # shock-free net; a flip means two characteristics of one family have crossed.
-    signs, cells = [], []
+    signs, cells, keys = [], [], []
     for (a, b), p in P.items():
         q1, q2 = P.get((a + 1, b)), P.get((a, b + 1))
         if q1 is None or q2 is None:
@@ -186,13 +186,40 @@ def analyze_wall(
         cr = (q1.x - p.x) * (q2.r - p.r) - (q1.r - p.r) * (q2.x - p.x)
         signs.append(cr)
         cells.append(p)
+        keys.append((a, b))
     signs_a = np.array(signs)
     ref = np.sign(np.median(signs_a)) if len(signs_a) else 1.0
     # near-axis cells are excluded: the sinθ/r terms there amplify wall-resolution noise
-    bad = [c for c, sg in zip(cells, signs_a) if sg * ref <= 0.0 and c.r > axis_band * Rt]
-    # ponytail: a shock is a coherent cluster of crossings; isolated flips (≲0.2 % of cells on
-    # shock-free ideal walls) are wall-resolution noise. 1 % threshold; shock fitting would replace it.
-    origin = min(((c.x, c.r) for c in bad), default=None) if len(bad) >= 0.01 * max(len(cells), 1) else None
+    bad = {k: c for k, c, sg in zip(keys, cells, signs_a) if sg * ref <= 0.0 and c.r > axis_band * Rt}
+    # A shock is a connected band of crossed cells in the (α, β) lattice that carries a real
+    # compression. Noise: isolated flips, or (long high-ε ideal/TIC walls) bands where nearly
+    # parallel weak waves cross with a ν jump ≈ 0.06° per cell. Criterion: largest 8-connected
+    # cluster ≥ max(4, m/10) cells AND max per-cell |Δν| ≥ 0.2·ν_wall,max/m (a fifth of an
+    # average expansion step). γ 1.2: TOP Me 3.5/4.5 jumps 0.8–1.6°, ideal/TIC 0.06–0.07°.
+    seen, best = set(), []
+    for k0 in bad:
+        if k0 in seen:
+            continue
+        comp, stack = [], [k0]
+        seen.add(k0)
+        while stack:
+            a, b = stack.pop()
+            comp.append((a, b))
+            for da in (-1, 0, 1):
+                for db in (-1, 0, 1):
+                    nb = (a + da, b + db)
+                    if nb in bad and nb not in seen:
+                        seen.add(nb)
+                        stack.append(nb)
+        best = max(best, comp, key=len)
+    def dnu(k: tuple[int, int]) -> float:
+        p = P[k]
+        return max(abs(P[(k[0] + 1, k[1])].nu - p.nu), abs(P[(k[0], k[1] + 1)].nu - p.nu))
+
+    dnu_max = max((dnu(k) for k in best), default=0.0)
+    nu_wall = max((p.nu for (a, b), p in P.items() if b - a == m), default=0.0)
+    shock = len(best) >= max(4, m // 10) and dnu_max >= 0.2 * nu_wall / m
+    origin = min((bad[k].x, bad[k].r) for k in best) if shock else None
     wall = sorted((p for (a, b), p in P.items() if b - a == m), key=lambda p: p.x)
     return WallAnalysis(
         has_internal_shock=origin is not None,
@@ -200,6 +227,6 @@ def analyze_wall(
         wall=wall,
         points=P,
         rc_over_rt=R,
-        meta={"n_points": len(P), "unit_failures": failures, "n_crossed_cells": len(bad),
+        meta={"n_points": len(P), "unit_failures": failures, "n_crossed_cells": len(bad), "shock_cluster_cells": len(best), "shock_dnu_deg": math.degrees(dnu_max),
               "initial_line": line_fn.__name__ if line_fn else "uniform", "wall_coverage": (wall[-1].x / x_end) if wall else 0.0},
     )
