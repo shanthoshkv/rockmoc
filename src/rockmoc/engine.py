@@ -357,6 +357,8 @@ def design_engine(thrust, pc, Tc=None, gas=None, *, kind="rao", pa=0.0, Tw=800.0
         dcf = float(bl.meta["delta_cf_uncorrected_vac"])
     if eta != 1.0 or dcf:
         Rt, des = build(eta, dcf)  # re-size the throat so the delivered thrust holds
+        if friction:  # BL of the final wall (ΔCf barely moves with Rt; keep the sized one)
+            bl = bl_of(des)
     ch = chamber_contour(Rt, L_star=L_star, contraction=contraction)
     rc = des.spec.throat_rc_over_rt
     x = np.r_[ch["x"][:-1], des.contour.x - des.contour.x[0]]
