@@ -1,0 +1,944 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage[group-separator={,}]{siunitx}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{placeins}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\sisetup{detect-all, per-mode=symbol, mode=text}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlength{\parskip}{3pt plus 1pt}
+\emergencystretch=2em
+\renewcommand{\arraystretch}{1.1}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,
+  numbers=none,columns=fullflexible,keepspaces=true,
+  keywordstyle=\bfseries,commentstyle=\itshape\color{gray}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\Rt}{{R_t}}
+\newcommand{\Isp}{{I_{\mathrm{sp}}}}
+\newcommand{\Cf}{{C_F}}
+\DeclareMathOperator{\atan}{arctan}
+
+\title{\textbf{rockmoc: an open-source Python library for method-of-characteristics\\
+rocket nozzle design, verified against analytic data and OpenFOAM}}
+\author{Shanthosh KV\\[2pt]
+\small Department of Aerospace Engineering, RV College of Engineering (RVCE), Bengaluru, India\\
+% TODO: add contact email
+}
+\date{Software version 1.0.1}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We describe \textsc{rockmoc}, an open-source Python library that designs supersonic rocket
+nozzles with the method of characteristics (MOC) and reports their performance. It generates
+minimum-length (MLN), ideal, truncated-ideal (TIC), Rao thrust-optimised parabola (TOP) and
+control-surface (TOC), conical, planar and annular aerospike contours; supports perfect-gas,
+variable-$\gamma$ and CEA-derived thermochemistry; starts the calculation from Sauer, Hall,
+Kliegel--Levine or Euler transonic throat solutions; and corrects walls and thrust for a
+compressible integral boundary layer. We verify the equations against tabulated gas-dynamic data
+(43 deep-validation cases, 74 gated comparisons with published nozzle data) and validate the
+design and performance predictions against 45 axisymmetric OpenFOAM \texttt{rhoCentralFoam}
+simulations plus four aerospike cases. After fixes made from the CFD evidence, the predicted
+vacuum specific impulse lies within $\pm0.25\,\%$ of the CFD in 36 of 37 comparable cases (largest
+difference $+0.39\,\%$), and 291 of 333 gated checks pass. We report the remaining 42 failures and
+their causes, including first-order convergence of the characteristic net, a $6.8\,\%$ error in the
+earlier fixed-wall aerospike off-design model, and a CFD-side boundary-layer limit. The package
+also contains newer extensions (oblique and conical shocks, mixed-compression inlets, shock-cell
+jet maps) whose validation is much thinner and is presented as such. The test suite has 176
+passing tests. The code is MIT licensed.
+\end{abstract}
+
+\noindent\textbf{Keywords:} method of characteristics; rocket nozzle; Rao optimum thrust contour;
+minimum-length nozzle; aerospike; boundary layer; OpenFOAM; software verification and validation.
+
+\section{Introduction}\label{sec:intro}
+
+The supersonic part of a rocket nozzle is the single largest lever on engine specific impulse after
+chamber pressure and propellant choice. Its shape is a trade between thrust coefficient, length,
+mass and, at sea level, flow separation. For more than seventy years the standard way to find an
+inviscid contour that expands the flow to a prescribed exit state has been the method of
+characteristics: the steady supersonic Euler equations are hyperbolic, and their characteristics
+turn the field into a marching problem that needs no mesh and no iteration over the whole domain
+\citep{zucrow1977,anderson2003}. Rao used the same machinery with the calculus of variations to
+find the wall that maximises thrust for a given length \citep{rao1958}, and the bell with a
+parabolic approximation \citep{rao1960} became the default shape of liquid-propellant engines
+\citep{huzel1992,sutton2016,hagemann1998}.
+
+Production codes that implement these ideas exist, for instance the NASA two-dimensional kinetics
+program TDK and Rao-type optimum-contour codes, but they are usually
+distributed as FORTRAN with restricted documentation, and design reports often reproduce results from
+them through look-up charts such as those of NASA SP-8120 \citep{sp8120}. For teaching and
+for early design studies a transparent, scriptable implementation is more useful. To our
+knowledge there is no maintained open-source Python package that combines several contour families,
+a real-gas thermodynamic interface, a transonic throat model, a boundary-layer correction and
+performance prediction behind one API; this statement is based on the author's own survey of the
+literature and package indexes, not on a systematic review.
+
+\textsc{rockmoc} aims to fill that role. Its design principle is that every physical model
+should be checked against something independent, and that the checks should live in the same
+repository as the code. This paper describes the method and software
+(\cref{sec:theory,sec:arch}), the verification against analytic and published data
+(\cref{sec:verif}), and a validation campaign against OpenFOAM (\cref{sec:cfd}). The latter is
+unusual for a design tool: the CFD results drove several corrections in the library, and we
+report both the before and after state. A final part (\cref{sec:ext}) describes newer
+extensions that are of a lower maturity.
+
+The contributions are:
+\begin{enumerate}
+\item an open-source MOC nozzle design library with MLN, ideal, TIC, Rao TOP and TOC, conical,
+  planar-NASA and aerospike designers behind one result type (\cref{sec:theory,sec:arch});
+\item a transonic start-line selection (Sauer, Hall, Kliegel--Levine, 2-D Euler) and an integral
+  boundary-layer wall correction with an exit control-volume loss, both checked against
+  experiments (\cref{sec:verif,sec:cfd});
+\item a 45-case axisymmetric CFD comparison (plus four aerospike cases) with pre-set tolerances,
+  mesh-independence study, and a full account of the failures (\cref{sec:cfd});
+\item an aerospike off-design model that marches the lip fan and free jet boundary by MOC, which
+  removes a $6.8\,\%$ thrust error of a fixed-wall model (\cref{sec:cfd,sec:ext});
+\item extensions for shocks, mixed-compression inlets and imperfectly expanded jets, with explicit
+  statements of what has and has not been validated (\cref{sec:ext}).
+\end{enumerate}
+
+\section{Theory and methods}\label{sec:theory}
+
+\subsection{Flow model and thermodynamics}
+Inside the nozzle the flow is taken to be steady, inviscid, adiabatic, isentropic and
+irrotational, outside the wall boundary layer (\cref{sec:bl}). For a calorically perfect gas of ratio of specific heats
+$\gamma$ and gas constant $R$,
+\begin{equation}
+\frac{T_0}{T}=1+\frac{\gamma-1}{2}M^2,\qquad
+\frac{A}{A^*}=\frac1M\left[\frac{2}{\gamma+1}\left(1+\frac{\gamma-1}{2}M^2\right)\right]^{\frac{\gamma+1}{2(\gamma-1)}},
+\label{eq:isen}
+\end{equation}
+and the Prandtl--Meyer function is
+\begin{equation}
+\nu(M)=\sqrt{\frac{\gamma+1}{\gamma-1}}\,\atan\sqrt{\frac{\gamma-1}{\gamma+1}(M^2-1)}-\atan\sqrt{M^2-1}.
+\label{eq:pm}
+\end{equation}
+The one-dimensional thrust coefficient at expansion ratio $\varepsilon=A_e/A^*$ is
+\begin{equation}
+\Cf=\sqrt{\frac{2\gamma^2}{\gamma-1}\left(\frac{2}{\gamma+1}\right)^{\frac{\gamma+1}{\gamma-1}}
+\left[1-\left(\frac{p_e}{p_c}\right)^{\frac{\gamma-1}{\gamma}}\right]}+\varepsilon\,\frac{p_e-p_a}{p_c},
+\label{eq:cf}
+\end{equation}
+\citep{sutton2016}. The inverses $M(A/A^*)$ and $M(\nu)$ use safeguarded Newton iteration with analytic
+derivatives, optionally compiled with Numba.
+
+To represent the drop of $\gamma$ along a nozzle, a thermally perfect isentrope is integrated from
+stagnation with a prescribed $\gamma(M)$, blended from chamber ($\gamma_c$) through throat
+($\gamma_t$) to exit ($\gamma_e$) values: $\mathrm{d}h=c_p\,\mathrm{d}T$,
+$\mathrm{d}\ln p=c_p\,\mathrm{d}T/(RT)$, $V^2=2(h_c-h)$, $A/A^*=(\rho V)^*/(\rho V)$ and
+$\mathrm{d}\nu=\sqrt{M^2-1}\,\mathrm{d}V/V$. The resulting table supplies the same Prandtl--Meyer
+inverse to every MOC unit process, so the local $\gamma$ varies along characteristics and along
+the wall; a constant $\gamma$ reproduces the perfect-gas result to $10^{-7}$. Frozen-composition
+tables can instead be built from NASA CEA \citep{gordon1994}, accessed through the RocketCEA
+wrapper; Cantera and CoolProp back-ends are available as optional extras.
+All gas objects implement one protocol so the designers do not know which one they are using.
+
+\subsection{Characteristics and unit processes}
+With flow angle $\theta$ and Mach angle $\mu=\arcsin(1/M)$, the characteristics of steady
+supersonic irrotational flow are
+\begin{equation}
+\left(\frac{\mathrm{d}r}{\mathrm{d}x}\right)_{\pm}=\tan(\theta\pm\mu),
+\end{equation}
+and the compatibility relations along them are
+\begin{equation}
+\mathrm{d}(\theta\mp\nu)=\pm\,\delta\,\frac{\sin\theta\,\sin\mu}{r\cos(\theta\pm\mu)}\,\mathrm{d}x
+\quad\text{along }C^{\pm},
+\label{eq:compat}
+\end{equation}
+with $\delta=0$ for planar and $\delta=1$ for axisymmetric flow \citep{zucrow1977}. In planar flow
+$\theta+\nu$ and $\theta-\nu$ are Riemann invariants constant on $C^+$ and $C^-$ respectively; in
+axisymmetric flow the right-hand side of \cref{eq:compat} acts as a source. The signs of
+these terms were checked against the exact conical-source solution. The network is built from three
+unit processes: interior point (intersection of a $C^+$ and a $C^-$), axis point
+($\theta=0$ reached along a $C^-$) and wall point (prescribed wall angle or a streamline closing the
+mass flow). Each uses a second-order predictor--corrector with averaged $\theta$, $\mu$ and $r$.
+Walls that carry the throat mass flow are streamlines, and the final expansion region is solved as a
+Goursat problem down to the uniform exit characteristic.
+
+\subsection{Transonic initial line}
+The MOC march needs a supersonic starting line. \textsc{rockmoc} provides a family of
+small-disturbance solutions in $1/R$, with $R=R_c/R_t$ the ratio of throat wall radius of curvature
+to throat radius: the first-order Sauer solution \citep{sauer1947}, the second-order Hall series
+\citep{hall1962}, and the Kliegel--Levine series \citep{kliegel1969} that re-expands Hall's third
+order in $1/(1+R)$ and also gives the discharge coefficient $C_d$ in closed form. Below
+$R_c/R_t=0.4$ or for steep inlets a two-dimensional Euler throat solver (first-order finite volume,
+Richardson-extrapolated) is used. After the CFD campaign (\cref{sec:cfd}) the selection rule
+was changed: Hall's series was found to be $6\,\%$ high on the axis at $R_c/R_t=1.5$ and has an
+unphysical minimum near 2, so the Kliegel--Levine start line is now used up to $R_c/R_t=4$. Sauer
+and Hall remain available, and a uniform near-sonic line is the last fallback; it triggers a warning
+(\code{MOCFallbackWarning}).
+
+\subsection{Contour families}\label{sec:contours}
+\begin{description}
+\item[MLN] A sharp throat corner launches a centred expansion fan, and the wall then cancels the
+  waves so that the exit flow is parallel. For a planar nozzle $\theta_{\max}=\nu_e/2$
+  \citep{shames1948,vanco1968}; for axisymmetric flow $\theta_{\max}<\nu_e/2$ is found by iteration so
+  that the kernel reaches Mach $M_e$ on the axis.
+\item[Ideal] A circular-arc throat followed by a full characteristic lattice that produces uniform,
+  parallel flow at $M_e$. It is the longest family for given $M_e$.
+\item[TIC] The ideal contour truncated to a fraction of its length.
+\item[Rao TOP] The thrust-optimum parabola of \citet{rao1960}: a throat arc, then a quadratic
+  B\'ezier between the inflection angle $\theta_n$ and exit angle $\theta_e$, which are taken from a
+  correlation in length fraction and $\varepsilon$ \citep{huzel1992}. Length is quoted as a
+  fraction of the 15$^\circ$ cone length.
+\item[Rao TOC] The calculus-of-variations solution \citep{rao1958} on a control surface $DE$ with
+  $V\cos(\theta-\mu)/\cos\mu=\lambda$ and $r^{\delta}\rho V^2\sin^2\theta\tan\mu=K$, plus mass
+  balance, solved with a $2\times2$ Newton iteration that is regular where $\theta=\mu$. A second
+  variant (\code{design\_rao\_toc}) rescales a TOP bell to the MOC ideal length; it is not a
+  control-surface solution.
+\item[Conical] A cone of user half-angle with a throat arc; $\eta_{\mathrm{div}}=(1+\cos\alpha)/2$.
+\item[Planar NASA] The sharp-throat two-dimensional MLN of \citet{vanco1968}, with its
+  boundary-layer variant (NASA TM X-2343).
+\item[Aerospike] A centred expansion from the shroud lip; mass continuity across the Mach-line
+  frustums fixes the spike radius \citep{angelino1964}. Truncation, base pressure and cowl are
+  engineering add-ons.
+\end{description}
+\Cref{fig:contours} compares the families for one case and \cref{fig:net} shows the characteristic
+net of an MLN.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_contours.pdf}
+\caption{Contours generated by \textsc{rockmoc} for $M_e=3$, $\gamma=1.22$, $R=\SI{355}{J/(kg.K)}$
+and unit throat radius: ideal, MLN, 80\,\% TIC, 80\,\% Rao TOP and a 15$^\circ$ cone. The bracketed
+$L/\Rt$ is the nozzle length from the throat.}
+\label{fig:contours}
+\end{figure}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_net.pdf}
+\caption{Characteristic net of an axisymmetric MLN ($M_e=3$, $\gamma=1.22$, 20 characteristics
+across the throat). $C^-$ (blue) and $C^+$ (orange) lines are drawn from the stored
+net; the black line is the wall. Only a coarse net is drawn for readability.}
+\label{fig:net}
+\end{figure}
+
+\subsection{Boundary layer and friction loss}\label{sec:bl}
+\code{correct\_wall\_bl} integrates the compressible momentum-integral equation along wall arc length
+$s$ with an isentropic edge state,
+\begin{equation}
+\frac{\mathrm{d}\theta_{\mathrm{bl}}}{\mathrm{d}s}=\frac{C_f}{2}-\theta_{\mathrm{bl}}\left[
+\frac{2+H-M_e^2}{1+\frac{\gamma-1}{2}M_e^2}\frac1{M_e}\frac{\mathrm{d}M_e}{\mathrm{d}s}
++\frac{\delta}{r}\frac{\mathrm{d}r}{\mathrm{d}s}\right],
+\label{eq:vk}
+\end{equation}
+where $\theta_{\mathrm{bl}}$ is the momentum thickness and $H=\delta^*/\theta_{\mathrm{bl}}$ the shape
+factor. The skin friction uses a reference-temperature correction of the incompressible law,
+$C_{f,\mathrm{inc}}=0.0256\,Re_\theta^{-1/4}$ (turbulent) or $0.441/Re_\theta$ (laminar);
+$H$ comes from a Crocco--Busemann relation with recovery factor $Pr^{1/3}$; viscosity follows a Bartz-type
+power law \citep{bartz1957} and $Pr=4\gamma/(9\gamma-5)$. The wall is adiabatic unless a wall
+temperature is given. If the ODE fails the code falls back, with a warning, to the zero-pressure-gradient
+closed form of the same closure. The resulting $C_f$ is within $3\,\%$ of the Van~Driest~II
+law for $M\le5$ (repository check, adiabatic and cooled wall). The nozzle wall is displaced along its
+normal by $\delta^*=H\theta_{\mathrm{bl}}$, the geometric rule of NASA TM X-2343.
+
+An important point, learned from the CFD (\cref{sec:fix}), is how the loss is charged. Integrating the wall shear,
+$\int\tau_w\cos\alpha\,\mathrm{d}A$, charges all friction as thrust loss, but the displaced wall
+still carries the exit pressure and this overstates the loss by about $0.7\,\%$ of $\Isp$. For a
+BL-corrected wall the library therefore uses an exit control volume,
+\begin{equation}
+\Delta\Cf=\frac{P_e\left(\rho_e u_e^2\theta_{\mathrm{bl},e}-p_e\delta^*_e\right)}{p_cA_t},
+\label{eq:dcf}
+\end{equation}
+with $P_e$ the exit perimeter, plus ambient pressure acting on the displacement annulus. For an
+uncorrected wall the core flow sees an effective area ratio and a momentum deficit is added.
+
+\subsection{Performance and losses}
+The inviscid thrust coefficient is obtained either from the 1-D relation \cref{eq:cf} with a
+geometric factor $\eta_{\mathrm{geom}}$, or from the exit-plane field integral
+$F=\int(\rho u^2+p)\,2\pi r\,\mathrm{d}r-p_aA_e$. The geometric factor is chosen automatically:
+unity when the exit is uniform and parallel; $\lambda=(1+\cos\theta_e)/2$ for a straight exit (exact for
+source flow); otherwise the integral of the MOC wall pressure along the wall (momentum balance of a
+direct MOC march of the given wall). Earlier versions applied both a divergence factor and a
+kinetic-energy factor, which counted the exit-angle loss twice; this was found from the CFD and is fixed
+(\cref{sec:fix}). The loss stack is
+$\Cf=\Cf^{\mathrm{1D}}\,\eta_{\mathrm{geom}}\,\eta_{\mathrm{chem}}\,\eta_{2\phi}-\Delta\Cf_{\mathrm{fric}}$,
+where $\eta_{\mathrm{chem}}$ and $\eta_{2\phi}$ are optional kinetic and two-phase efficiencies that
+the user supplies or bounds from frozen/equilibrium expansions.
+
+\subsection{Flow separation}
+For an overexpanded nozzle the library predicts the onset of separation with the empirical
+criteria of Summerfield, Schmucker \citep{schmucker1984} and others reviewed by
+\citet{ostlund2005}. Schmucker's criterion is applied to the MOC wall pressure rather than the
+1-D value, because bell nozzles with a rounded lip have a non-monotonic wall pressure. After
+separation the thrust is estimated with a Kalt--Badal-type recovery model, and the vacuum part of
+$\Cf$ is kept separate so that losses are not charged against the ambient term.
+
+\subsection{Aerospike off-design}\label{sec:spike_theory}
+A fixed wall-pressure model for the aerospike integrates $(p_{\mathrm{design}}-p_a)$ over the spike wall.
+When $p_a>p_e$ the ambient compression wave reaches the spike tail and lifts the wall
+pressure, which this model cannot capture. \code{moc.plume} instead marches the centred lip
+fan and the free jet boundary ($p=p_a$) by axisymmetric MOC, Euler predictor with one averaged
+corrector, and captures compression waves reflected by the wall and the free boundary. Shocks are not
+captured: coalescing compression waves are smeared as isentropic recompression. The same marcher
+serves linear plugs and expansion-deflection nozzles; it is used for the dual-bell constant-pressure
+extension (\code{moc.cp\_boundary}).
+
+\section{Software architecture and usage}\label{sec:arch}
+
+\textsc{rockmoc} is a pure-Python package (Python $\ge$ 3.10) whose only required dependencies are
+NumPy \citep{harris2020} and SciPy \citep{virtanen2020}. Optional extras add Numba-compiled
+kernels, Matplotlib \citep{hunter2007} and Plotly plots, RocketCEA, Cantera and CoolProp. The source
+tree is organised by function: \code{thermo} (gas models and expansion tables), \code{moc} (unit
+processes, transonic start lines, plume marcher), \code{designers} (one module per contour family),
+\code{analysis} (boundary layer, separation, throat, uncertainty), \code{performance}, \code{geometry}
+(contours and exporters), \code{validate} (the checks of \cref{sec:verif}), \code{plot} and a
+\code{cli}. Every designer takes a \code{DesignSpec} and returns a \code{DesignResult} with the contour, the
+characteristic net, 1-D metrics and metadata, so designers can be swapped and compared in a loop.
+\Cref{tab:features} lists the capabilities.
+
+\begin{table}[tb]
+\centering
+\caption{Feature summary of \textsc{rockmoc} 1.0.1 and its validation maturity.}
+\label{tab:features}
+\small
+\begin{tabular}{@{}p{3.3cm}p{6.8cm}p{4.7cm}@{}}
+\toprule
+Area & Capability & Validation (this paper) \\
+\midrule
+Contours & MLN, ideal, TIC, Rao TOP/TOC, cone, planar NASA MLN, aerospike & Analytic, literature, CFD (\cref{sec:verif,sec:cfd}) \\
+Thermochemistry & perfect gas; variable-$\gamma$ table; RocketCEA frozen table; Cantera; CoolProp & Identities; one LOX/RP-1 CFD case \\
+Throat & Sauer, Hall, Kliegel--Levine, Euler throat solver & Cuffel, TN D-5377, CFD \\
+Boundary layer & momentum integral, wall offset $\delta^*$, exit-CV loss & TN D-5377, CFD \\
+Separation & Summerfield, Schmucker, Kalt--Badal recovery & CFD (3 cases) \\
+Off-design / spike & lip-fan + free-boundary MOC & CFD (4 cases) \\
+Shocks, inlets, jets & Taylor--Maccoll cone, mixed-compression inlet, MUSCL--HLLC jet map & Lower maturity (\cref{sec:ext}) \\
+Engine sizing & chamber contour, Bartz and BL heat flux, regenerative-cooling march; dual-bell, E-D, linear plug, scarf, optimiser & Unit tests only; not discussed further \\
+I/O & CSV, JSON, DXF, NumPy, OpenFOAM \code{blockMeshDict}; TOML specification; CLI & Tests \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A complete design, performance and boundary-layer correction takes a few lines:
+\begin{lstlisting}[language=Python]
+from rockmoc import DesignSpec, PerfectGas, design_rao
+
+spec = DesignSpec(gas=PerfectGas(1.2, 350.0), throat_radius=0.05,
+                  exit_mach=3.0, n_characteristics=60)
+r = design_rao(spec, length_fraction=0.8)        # 80 % Rao bell
+print(r.summary()["area_ratio"], r.metrics.length)
+perf = r.performance(pc=7e6, Tc=3400.0, pa=0.0)  # Cf, Isp, thrust, losses
+bl = r.with_boundary_layer(pc=7e6, Tc=3400.0, wall_temperature=800.0)
+r.export_csv("rao.csv")
+\end{lstlisting}
+Designs can also be run from the command line,
+\code{rockmoc design -t rao -g 1.2 --R 350 --Rt 0.05 --Me 3 -n 80 --export csv,dxf,openfoam},
+or from a TOML specification (\code{rockmoc run nozzle.toml}). The command-line default of 80
+characteristics follows from the convergence study of \cref{sec:cfd}. Exporters write wall
+coordinates as CSV, JSON, DXF and an OpenFOAM \code{blockMeshDict}, which is how the CFD cases of
+\cref{sec:cfd} were produced from the same objects that supply the reference values.
+
+\section{Verification}\label{sec:verif}
+
+Verification asks whether the equations are solved correctly. We use two layers, both run by the
+package (\code{rockmoc.validate}) and by the test suite.
+
+\subsection{Identities and tabulated data}
+The \emph{deep} suite has 43 cases and 170 metrics against 12 catalogued sources (\cref{tab:verif}).
+It checks Prandtl--Meyer angle, $A/A^*$ and $p_e/p_c$ against $\gamma=1.4$ tables
+\citep{anderson2003,naca1135} at $M=1.5$--5, the limiting angle $\nu_{\max}$ (Shapiro's closed form),
+round trips $M\to\nu\to M$ and $M\to A/A^*\to M$ at five values of $\gamma$, the planar MLN against
+the sample case of \citet{vanco1968} ($M_e=4.05$, $\gamma=1.36$: $\theta_{\max}=\SI{34.964558}{\degree}$ and
+$y_e/h_t=12.981567$ reproduced exactly) and \citet{shames1948} rules, axisymmetric MLN exit area
+ratio against $A/A^*(M_e)$, conical-nozzle geometry and $\eta_{\mathrm{div}}$ \citep{huzel1992}, and
+the 1-D $\Cf$ \citep{sutton2016}. All 43 pass; the largest relative error is
+$0.0135\,\%$ (a four-digit table value of $p_e/p_c$).
+
+\subsection{Published nozzle data}
+A second suite of 74 gated checks (plus 8 informational rows) compares the code with numbers
+transcribed from the literature, with tolerances set from the reference's own uncertainty
+(chart-reading error or measurement band), not tuned to pass (\cref{tab:verif}). Highlights:
+\begin{itemize}
+\item the axisymmetric MLN against tabulated perfect-gas results ($\gamma=1.402$, $M_e=1.5$--6) matches the
+  length $L/r^*$ to within $0.03\,\%$ and the exit radius to the printed digits (Zebbiche, thesis tables);
+\item the wall pressure of the throat region of NASA TN D-5377 \citep{boldman1969} at $R_c/R_t=2.01$ is
+  within $1.2\,\%$ (Hall) against $5$--$6\,\%$ low for first-order Sauer;
+\item at $R_c/R_t=0.625$ \citep{cuffel1969} the Kliegel--Levine axis Mach number is 0.79 and $C_d=0.982$
+  against measured 0.80 and 0.985, and Sauer gives 0.56;
+\item the Rao TOC bell reproduces the tabulated Rao-code wall of NASA TM-107285 \citep{arrington1996}
+  within $0.37\,\%$ of $r_e$ and the SP-8120 \citep{sp8120} chart angles $\theta_n$, $\theta_e$ within
+  $1.1^\circ$ at $\varepsilon=10$--70 (chart read $\pm1^\circ$);
+\item boundary-layer $\theta$ and $\delta^*$ against the measured profiles of \citet{boldman1969} are
+  within 1--30\,\% (tolerances $24$--$56\,\%$ set from the measured bands); for the cooled inlet at the first
+  station $\delta^*$ is almost zero and the relative error is not meaningful (informational).
+\end{itemize}
+
+\begin{table}[tb]
+\centering
+\caption{Summary of the verification suites. Counts are of gated checks; all pass.}
+\label{tab:verif}
+\small
+\begin{tabular}{@{}p{2.0cm}p{4.6cm}p{2.3cm}p{5.1cm}@{}}
+\toprule
+Suite & Reference & Checks & What is compared \\
+\midrule
+Deep & Anderson, NACA 1135, Shapiro, TM-X-1502, RM E8J12, Huzel \& Huang, Sutton & 43 cases / 170 metrics & $\nu$, $A/A^*$, $p/p_c$, round trips, planar and axisymmetric MLN, cone, $\Cf$ \\
+Axisym.\ MLN & tabulated perfect-gas MLN & 27 & $L/r^*$, $r_e/r^*$, corner and wall angles \\
+BL (cone) & NASA TN D-5377 & 11 & $\theta$, $\delta^*$ at 3 stations, adiabatic and cooled \\
+Rao TOC & SP-8120, TM-107285 & 10 & $\theta_n$, $\theta_e$, wall $r$ \\
+Aerospike & Angelino plug & 6 & $L/r_e$, wall radius \\
+Throat & TN D-5377, Cuffel & 8 & wall $p/p_0$, axis and wall $M$, $C_d$ \\
+Cone wall $p$ & TN D-5377 Table I & 3 & $p_w/p_0$ at three stations (1--17\,\%) \\
+Kinetics, separation, internal shock, two-phase & RocketCEA, published internal-shock cases & 9 & equilibrium $\Isp$, Kalt--Badal $\Cf$, shock detection, limits \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Convergence of the characteristic net}
+The accuracy of an MOC solution depends on the number of characteristics $n$. Against the CFD field
+(\cref{sec:cfd}) the root-mean-square Mach error along the MLN axis falls as $3.8$, $2.0$, $1.0$ and
+$0.64\,\%$ for $n=10$, $20$, $40$, $80$, which is first order in $n$ (\cref{fig:conv}a). We therefore
+raised the command-line default from 40 to 80 characteristics; the API default is 160. This first-order
+behaviour is also the cause of 38 of the 42 remaining gated failures (\cref{sec:fails}).
+
+\FloatBarrier
+\section{Validation against CFD}\label{sec:cfd}
+
+Validation asks whether the model equations describe a realistic flow. Experimental data at rocket
+scale and with full wall-pressure, thrust and exit-profile information are rarely available, so the
+main yardstick here is a compressible Navier--Stokes solver. This is a code-to-code comparison, not an
+experimental validation: it tests the MOC and loss models against a solution of the equations with fewer
+assumptions, but not against nature (\cref{sec:limits}).
+
+\subsection{Setup}
+All cases were run with OpenFOAM v2412 \citep{openfoam}, solver \code{rhoCentralFoamAxi}, an axisymmetric variant of
+\code{rhoCentralFoam} \citep{greenshields2010} which uses the Kurganov--Tadmor central-upwind flux
+\citep{kurganov2000}. The domain is a $2.5^\circ$ wedge of one cell thickness (a 2-D slab for the planar case),
+discretised with van~Leer limited reconstruction of $\rho$, $\mathbf U$ and $T$, explicit Euler time
+integration at a maximum Courant number of 0.4, and marching to steady state over 4--8 flow-through times
+(1.7--3 for viscous cases). Chamber cases are time-averaged over the last 40\,\% of the run. The gas
+is perfect with $\gamma=1.22$, $R=\SI{355}{J/(kg.K)}$ for the generic propellant (air for
+experiments), at $p_0=\SI{5}{MPa}$, $T_0=\SI{3200}{K}$ for the inviscid cases. Viscous cases use
+the $k$--$\omega$ SST model \citep{menter1994} with a Spalding wall function and Sutherland viscosity
+fitted to the Bartz transport model, $Pr_t=0.85$, and, for the rocket-scale cases, $p_0=\SI{1}{MPa}$. The cases fall into tiers
+(\cref{tab:cases}); the inlet of the supersonic tiers is the MOC start line, so the comparison isolates the
+supersonic part, while tiers T2--T4 include a converging section.
+Across the 45 cases the meshes contain 14\,484 to 88\,125 cells (total about $2.2\times10^{6}$) and the
+runs summed to about 96 wall-clock hours (8 MPI ranks per case, two cases at a time); first cells give median $y^+$ of 0.46 on the
+production-bell viscous runs and about 9 on the TN D-5377 rig.
+
+\begin{table}[tb]
+\centering
+\caption{CFD validation case matrix. T5 (aerospike) is a separate five-block external-flow mesh with a
+quiescent ambient and was run inviscid on 8.5k cells.}
+\label{tab:cases}
+\small
+\begin{tabular}{@{}p{0.9cm}p{7.0cm}p{0.9cm}p{4.9cm}@{}}
+\toprule
+Tier & Content & Cases & Compared \\
+\midrule
+T1 & inviscid, supersonic inlet on the MOC start line: MLN ($M_e$ 2--5, $\gamma$ 1.15--1.4, $n$ 10--80), ideal, TIC, Rao TOP/TOC/control, cone, production, planar & 21 & MOC field $M$, $\theta$; axis $M,p,T,\rho,u$; wall $M$; exit uniformity; $\Isp$ \\
+GCI & coarse/medium/fine, $\sqrt2$ per direction, on MLN, Rao 80\,\%, cone 15$^\circ$ & 6 & $\Isp$, Roache GCI \citep{roache1994} \\
+T2 & full nozzles with chamber and converging section; Cuffel and TN D-5377 rigs & 8 & $C_d$, throat-plane $M$, $\Isp$ \\
+T3 & LOX/RP-1 frozen-at-throat real gas (JANAF $c_p(T)$ fitted to frozen CEA) & 3 & $\Isp$, exit $M$ \\
+T4 & viscous: BL, friction, BL-corrected contour, sea-level separation with plume domain & 7 & $\theta$, $\delta^*$, $\Isp$, $\varepsilon_{\mathrm{sep}}$, $\Cf$ \\
+T5 & annular aerospike $\varepsilon=8$, $\gamma=1.25$ at design, $p_a=3p_e$, $p_a=0.3p_e$, 25\,\% truncated & 4 & wall $p$, $M$; $\Cf$; base pressure \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Each case designs the nozzle with \textsc{rockmoc}, builds the OpenFOAM case from the exported contour,
+and compares fields extracted on the wall, axis and exit plane. Pass/fail tolerances were fixed before
+the runs. $\Isp$ error is defined throughout this section as $\Isp^{\mathrm{CFD}}/\Isp^{\mathrm{rockmoc}}-1$.
+Gated checks decide pass or fail (333 in the final run); the rest are informational.
+
+\subsection{Specific impulse}
+\Cref{fig:isp} shows the $\Isp$ error of every comparable case and \cref{tab:isp} lists representative values.
+Excluding the two real-gas cases that are bounds by construction (\cref{sec:fails}), 36 of 37 cases
+are within $\pm0.25\,\%$ and the mean absolute error is $0.07\,\%$; the largest is $+0.39\,\%$
+(Cuffel rig, $R_c/R_t=0.625$, air). The CFD $\Isp$ is below the rockmoc value in most MLN, TIC and Rao cases and above it for cones
+($+0.17$ and $+0.24\,\%$), which is a known offset of the source-flow assumption (\cref{sec:fails}). The meshes
+change $\Isp$ by about $0.02\,\%$ between coarse, medium and fine levels, and the Roache GCI \citep{roache1994}
+of the MLN is $0.002\,\%$ (\cref{fig:conv}b), so discretisation does not limit the comparison.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_isp_error.pdf}
+\caption{Vacuum specific impulse error, $\Isp^{\mathrm{CFD}}/\Isp^{\mathrm{rockmoc}}-1$ [\%], for every case with an $\Isp$ comparison.
+Bars are clipped at $\pm0.5\,\%$ (off-scale values are printed): \texttt{t3\_equil} ($-3.88\,\%$) is a bound, not a
+match (\cref{sec:fails}), and \texttt{t3\_perfect\_contour} is $+0.76\,\%$. Colours mark the tier.}
+\label{fig:isp}
+\end{figure}
+
+\begin{figure}[tb]
+\centering
+\begin{subfigure}[t]{0.50\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_isp_parity.pdf}
+\caption{Parity plot, all $\Isp$ comparisons (planar case 65\,s; rocket cases 166--322\,s; sea-level separation cases excluded).}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_v1_v2.pdf}
+\caption{$\Isp$ error before (v1) and after the CFD-driven fixes (v2), here rockmoc/CFD$\,-1$ [\%].}
+\end{subfigure}
+\caption{Agreement of \textsc{rockmoc} specific impulse with OpenFOAM.}
+\label{fig:parity}
+\end{figure}
+
+\begin{table}[tb]
+\centering
+\caption{Vacuum specific impulse, rockmoc against OpenFOAM, for representative cases
+($\Isp=\Cf c^*/g_0$; $p_0=\SI{5}{MPa}$, $T_0=\SI{3200}{K}$, $\gamma=1.22$ unless noted).
+Error $=\Isp^{\mathrm{CFD}}/\Isp^{\mathrm{rockmoc}}-1$. Values are from \texttt{validation/data/summary.csv}.
+No measured $\Isp$ exists for these cases (\cref{tab:cf} compares $C_d$ with measurements).}
+\label{tab:isp}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Case & {rockmoc [s]} & {CFD [s]} & {error [\%]} \\
+\midrule
+Cone $10^\circ$ & 276.43 & 276.91 & $+$0.17 \\
+Cone $15^\circ$ & 273.80 & 274.45 & $+$0.24 \\
+Ideal, $M_e=3$ & 278.55 & 278.56 & $+$0.00 \\
+MLN, $M_e=2$ & 241.08 & 241.15 & $+$0.03 \\
+MLN, $M_e=3$, $n=40$ & 278.55 & 278.52 & $-$0.01 \\
+MLN, $M_e=3$, $n=80$ & 278.55 & 278.50 & $-$0.02 \\
+MLN, $M_e=4$ & 303.84 & 303.77 & $-$0.03 \\
+MLN, $M_e=5$ & 320.12 & 320.03 & $-$0.03 \\
+TIC 60\,\% & 275.57 & 275.17 & $-$0.14 \\
+TIC 80\,\% & 278.02 & 278.01 & $-$0.01 \\
+Rao TOP 60\,\% & 263.35 & 263.31 & $-$0.01 \\
+Rao TOP 80\,\% & 272.80 & 272.68 & $-$0.04 \\
+Rao TOP 100\,\% & 276.65 & 276.58 & $-$0.03 \\
+Rao TOC 80\,\% & 276.30 & 276.02 & $-$0.10 \\
+Rao control surface 80\,\% & 274.67 & 274.33 & $-$0.12 \\
+Planar MLN $M_e=2.4$ (air, 1 MPa) & 65.11 & 65.09 & $-$0.03 \\
+Cuffel rig (air), full nozzle & 69.31 & 69.58 & $+$0.39 \\
+Ideal, full nozzle & 278.55 & 278.63 & $+$0.03 \\
+Rao 80\,\%, $R_c/R_t=0.625$ & 272.80 & 273.00 & $+$0.07 \\
+Rao 80\,\%, $R_c/R_t=2$ & 272.80 & 272.75 & $-$0.02 \\
+LOX/RP-1, frozen table & 302.68 & 302.56 & $-$0.04 \\
+LOX/RP-1, equilibrium contour (bound) & 322.72 & 310.19 & $-$3.88 \\
+MLN, viscous, uncorrected wall & 275.17 & 275.55 & $+$0.14 \\
+Production bell, BL-corrected & 276.09 & 276.45 & $+$0.13 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_convergence.pdf}
+\caption{Convergence. (a) Axis Mach rms error of the MLN against the number of characteristics
+$n$ (values from the CFD comparison): first order. (b) $\Isp$ error against CFD cell count for three nozzles: the
+CFD mesh has almost no influence.}
+\label{fig:conv}
+\end{figure}
+
+\subsection{Flow fields}
+\Cref{fig:cfd_mln} compares the MOC net with the CFD solution for the MLN. The red dashed lines are
+rockmoc Mach contours, the white ones the CFD. The MOC net, the axis and wall Mach numbers, and the
+exit plane agree; the CFD axis shows small waves from the sharp throat corner and the start-line mismatch. Exit
+Mach number in CFD is $2.999\pm0.005$ (mean and standard deviation across the exit plane) against a design value of 3.
+For the Rao 80\,\% bell (\cref{fig:cfd_rao}) the CFD mean is $3.011$, with a larger spread of $0.21$ because a bell exit is not uniform.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/cfd_t1_mln_M3.png}
+\caption{Case \texttt{t1\_mln\_M3}: MLN, $M_e=3$, $\gamma=1.22$, 44\,300 cells. Mach field (CFD colour with white contours,
+rockmoc MOC red dashed), axis and wall Mach number, axis $p,T,\rho,u$ and exit-plane Mach number with flow angle.
+$\Isp$: CFD \SI{278.52}{s}, rockmoc \SI{278.55}{s}.}
+\label{fig:cfd_mln}
+\end{figure}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/cfd_t1_rao_80.png}
+\caption{Case \texttt{t1\_rao\_80}: Rao TOP 80\,\% bell, $M_e=3$, 28\,700 cells; layout as \cref{fig:cfd_mln}. $\Isp$: CFD \SI{272.68}{s},
+rockmoc \SI{272.80}{s}.}
+\label{fig:cfd_rao}
+\end{figure}
+
+\subsection{Throat, discharge coefficient and viscous effects}
+For the full-nozzle cases (T2) the discharge coefficient agrees closely. For the Cuffel
+rig ($R_c/R_t=0.625$) $C_d$ is 0.981 (CFD), 0.982 (rockmoc, Kliegel--Levine) and 0.985 (measured), and the
+axis Mach number at the throat plane is 0.804 (CFD), 0.79 (rockmoc) and 0.80 (measured) \citep{cuffel1969}
+(\cref{fig:cfd_cuffel}). For eight nozzles with a throat the $C_d$ differs by at most $0.06\,\%$ inviscid, and
+by $-0.32\,\%$ for the viscous TN D-5377 case (\cref{tab:cf}).
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/cfd_t2_cuffel.png}
+\caption{Case \texttt{t2\_cuffel}: 45$^\circ$/15$^\circ$ cone, $R_c/R_t=0.625$, air, 55\,000 cells.
+Bottom right: throat-plane Mach number, CFD against the Kliegel--Levine start line of rockmoc and the
+measurements of \citet{cuffel1969}.}
+\label{fig:cfd_cuffel}
+\end{figure}
+
+For the viscous T4 cases (\cref{fig:cfd_bl}) the wall shear matches (CFD $1.49\,\%$ of thrust, rockmoc $1.52\,\%$),
+the momentum thickness ratio CFD/rockmoc is 0.90 on the production bell, and rockmoc $\Isp$ is $0.13\,\%$
+below CFD when the exit-control-volume loss of \cref{eq:dcf} is used (\SI{276.09}{s} against \SI{276.45}{s}).
+The earlier model, charging $\int\tau_w\,\mathrm{d}A$, put rockmoc $0.78\,\%$ below CFD. For an uncorrected
+viscous wall the model with the momentum-deficit term is $0.14\,\%$ below CFD (\SI{275.17}{s} against \SI{275.55}{s}),
+whereas a reference without friction was $1.1\,\%$ above it.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/cfd_t4_prod_bl.png}
+\caption{Case \texttt{t4\_prod\_bl}: production MLN with boundary-layer corrected wall, viscous CFD
+($p_0=\SI{1}{MPa}$, median $y^+=0.46$, 44\,000 cells). Bottom right: displacement and momentum thickness along the wall,
+CFD (solid) against rockmoc integral boundary layer (dashed).}
+\label{fig:cfd_bl}
+\end{figure}
+
+\subsection{Sea-level separation}
+Three cases with a plume domain test the separation model (\cref{tab:cf}). For the 15$^\circ$ cone at
+$p_0=\SI{1}{MPa}$ CFD separates; rockmoc gives $\varepsilon_{\mathrm{sep}}=4.00$ against
+3.90 and $\Cf=1.1345$ against 1.1302 ($-0.4\,\%$), with the Schmucker threshold $p_{\mathrm{sep}}/p_a$ at 0.419
+against 0.448 (CFD). For the Rao 80\,\% bell at 1.5 MPa the flow stays attached to the lip, as predicted
+($\Cf$ $-0.66\,\%$). The case at $1$\,MPa is borderline: the exit wall $p/p_a$ is 0.377 against a Schmucker
+threshold of 0.3745, a $0.6\,\%$ margin. CFD separates only over the last $0.5$ of the area ratio
+($5.87\to6.34$) so the thrust is not affected; $\Cf$ is 0.9955 against 0.9972 (+0.17\,\%), and the predicted
+$\varepsilon_{\mathrm{sep}}$ is $-7.4\,\%$ from CFD. With a flat lip, a $1\,\%$ change in wall pressure moves
+$\varepsilon_{\mathrm{sep}}$ by about $4\,\%$, so this should be read as a consistency check, not as precise
+location prediction. \Cref{fig:cfd_sep} shows the wall-resolved variant.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/cfd_t4_sep_rao80_pc1_yp4.png}
+\caption{Wall-resolved variant of the sea-level separation case for the Rao 80\,\% bell
+(\texttt{t4\_sep\_rao80\_pc1\_yp4}, first cell $\SI{2e-5}{m}$, 16\,800 cells). The lower-right panel shows near-wall velocity
+(CFD separation: dotted black; rockmoc Schmucker location: dashed red).}
+\label{fig:cfd_sep}
+\end{figure}
+
+\subsection{Aerospike}
+The aerospike tier (T5, \cref{tab:cf}) agrees at design ($\Cf$ $-0.61\,\%$, spike wall-pressure median error
+$2.4\,\%$, CFD exit Mach $3.250\pm0.067$ against the design value 3.250) and for the underexpanded
+case ($p_a=0.3p_e$: $-0.68\,\%$), where the wall sees no ambient influence. The $25\,\%$ truncated spike
+matches to $-0.02\,\%$, but this is probably a cancellation: the CFD base pressure is $1.21p_a$ while rockmoc assumes
+$p_{\mathrm{base}}=p_a$, and the base is about $21\,\%$ of the lip-circle area. The overexpanded case $p_a=3p_e$
+exposed a real model error: the CFD thrust coefficient is $6.8\,\%$ above rockmoc's fixed-wall-pressure
+model (\cref{fig:cfd_spike}), because the ambient compression wave reaches the spike tail and lifts the wall
+pressure up to about ten times the design value. The marching model of \cref{sec:spike_theory}
+gives $\Cf=1.409$ against CFD $1.422$ ($+0.9\,\%$) and is grid-converged to $0.1\,\%$ (\cref{tab:cf}); the
+remaining difference is consistent with the shock that MOC smears.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/cfd_t5_spike_pa3.png}
+\caption{Overexpanded aerospike ($p_a=3p_e$): spike wall pressure and Mach number from OpenFOAM (points) and from the
+fixed-wall-pressure model of rockmoc 1.0.0 (line). The CFD shows the recompression that the fixed model omits.}
+\label{fig:cfd_spike}
+\end{figure}
+
+\begin{table}[tb]
+\centering
+\caption{Thrust coefficient, discharge coefficient and throat Mach number: rockmoc against CFD and, where
+a measurement exists, against the literature. Error is CFD$/$rockmoc$-1$ (a ``--'' means not applicable).}
+\label{tab:cf}
+\small
+\begin{tabular}{@{}p{4.3cm}p{3.2cm}rrrr@{}}
+\toprule
+Case & Quantity & {rockmoc} & {CFD} & {literature} & {err.\ [\%]} \\
+\midrule
+Cuffel, $R_c/R_t=0.625$ & $C_d$ & 0.982 & 0.981 & 0.985 & -0.1 \\
+Cuffel, $R_c/R_t=0.625$ & axis $M$, throat plane & 0.79 & 0.804 & 0.80 & +1.8 \\
+Rao 80\,\%, $R_c/R_t=0.625$ & $C_d$ & 0.983 & 0.983 & {--} & 0.0 \\
+TN D-5377, inviscid & $C_d$ & 0.996 & 0.996 & {--} & 0.0 \\
+TN D-5377, viscous & $C_d$ & 0.996 & 0.993 & {--} & -0.3 \\
+Cone 15$^\circ$, 1\,MPa (separated) & $\Cf$ & 1.1345 & 1.1302 & {--} & -0.4 \\
+Rao 80\,\%, 1\,MPa (borderline) & $\Cf$ & 0.99546 & 0.99716 & {--} & +0.2 \\
+Rao 80\,\%, 1.5\,MPa (attached) & $\Cf$ & 1.2096 & 1.2016 & {--} & -0.7 \\
+Aerospike, design & $\Cf$ & 1.5698 & 1.5603 & {--} & -0.6 \\
+Aerospike, $p_a=0.3p_e$ & $\Cf$ & 1.6530 & 1.6418 & {--} & -0.7 \\
+Aerospike, 25\,\% truncated & $\Cf$ & 1.5467 & 1.5464 & {--} & 0.0 \\
+Aerospike, $p_a=3p_e$, fixed wall & $\Cf$ & 1.3321 & 1.4224 & {--} & +6.8 \\
+Aerospike, $p_a=3p_e$, lip-fan MOC & $\Cf$ & 1.409 & 1.422 & {--} & +0.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{What the CFD changed in rockmoc}\label{sec:fix}
+The first CFD pass (v1, 335 gated checks, 225 passing) exposed several model errors that
+were fixed before the final pass. They are listed because they illustrate what kind of defects
+code-to-code validation finds and unit tests do not:
+\begin{enumerate}
+\item \textbf{Double-counted divergence loss.} Both $\lambda$ and $\int\cos^2\theta$-type factors
+  were applied; cones were $1.6$--$3.8\,\%$ low and bells $1.4$--$2.7\,\%$ low on $\Isp$. A single
+  geometric factor is now chosen automatically (\cref{sec:theory}).
+\item \textbf{Rao TOP angles and parabola.} A sign error in the $\theta_e$ correlation made $\theta_e$ fall
+  as the bell got shorter. The parabola is now an exact quadratic B\'ezier.
+\item \textbf{Rao TOC stretched in $x$.} The TOP contour had been scaled axially, leaving $\theta$ and $R_c$
+  wrong; it is now built at the target length.
+\item \textbf{Ideal/TIC throat arc} with only four or five MOC nodes produced polyline kinks of $5.9^\circ$; it is
+  now resampled as an exact arc.
+\item \textbf{Separation} is applied to the MOC wall pressure and to the vacuum part of $\Cf$ only.
+\item \textbf{Boundary-layer loss} is charged by the exit control volume, \cref{eq:dcf}.
+\item \textbf{Planar MLN wall} had been integrated with heuristic steps and rescaled to $\varepsilon$, which made it
+  $7.8\,\%$ too long; it now comes from the $C^+$/streamline intersections ($L/h_t=8.089$ against an independent MOC value
+  of 8.087).
+\item \textbf{Transonic start line}: Kliegel--Levine up to $R_c/R_t=4$ (\cref{sec:theory}); throat-plane Mach number now
+  within $0.3$--$2.4\,\%$ (axis) and $0.1$--$0.7\,\%$ (wall) of CFD against $3$--$9\,\%$ before.
+\item \textbf{Command-line default} raised from 40 to 80 characteristics.
+\end{enumerate}
+\Cref{fig:parity}b shows the net effect on $\Isp$. Because these fixes were made while looking at the same cases, the
+final agreement is \emph{not} a blind prediction. It is evidence that the corrected models are
+self-consistent with the CFD over this set of nozzles, and an independent set of cases would be needed to claim
+generalisation.
+
+\subsection{Remaining failures and known offsets}\label{sec:fails}
+Of the 333 gated checks, 291 pass and 42 fail; \cref{tab:fails} lists every group. The three
+largest points are:
+
+\begin{table}[tb]
+\centering
+\caption{The 42 gated failures and other known offsets in the final CFD campaign.}
+\label{tab:fails}
+\small
+\begin{tabular}{@{}p{3.6cm}rp{8.6cm}@{}}
+\toprule
+Item & Fails & Cause \\
+\midrule
+MLN axis profiles at $n\le40$ & 38 & First-order convergence in $n$ of rockmoc's own discretisation; passes at $n=80$. On the fine mesh the CFD kernel-end kink sharpens and the peak axis error grows from 0.033 to 0.043 \\
+Rao control surface, 80\,\% & 2 & Field Mach rms 1.4\,\%, flow-angle rms $0.9^\circ$ (v1: 1.8\,\%, $1.1^\circ$); probably a weak internal shock that the MOC net does not carry. $\Isp$ error only $0.12\,\%$ \\
+TN D-5377 cooled wall BL & 2 & CFD $\theta$ is 30--45\,\% below both the measurement and rockmoc, which is $+5$ to $+25\,\%$ from the measurement. Attributed to the SST cooled-wall model \\
+\midrule
+Cone offset & -- & CFD $0.2\,\%$ above rockmoc in $\Isp$, mesh independent; $\lambda$ assumes source flow from a point. The MOC wall integral is worse (rockmoc $0.6\,\%$ high at $10^\circ$) \\
+Real convergent on MLN & -- & Axis Mach rms $2.4\,\%$ against $1.0\,\%$ with a sonic start; the MLN design assumes a sharp-corner sonic line. $\Isp$ unaffected \\
+Equilibrium contour in frozen CFD & -- & CFD $\Isp$ is $3.9\,\%$ below rockmoc: a bound, not a match. The perfect-gas contour gives CFD $0.8\,\%$ above rockmoc with exit Mach $1.9\,\%$ high \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{enumerate}
+\item The 38 axis failures are by far the largest group and concentrate at low $n$ (including the frozen-gas $M_e=3$
+  case and the mesh-convergence variants). They are a property of the MOC discretisation, documented by gates that
+  were deliberately left at $n=40$.
+\item The cooled-wall boundary layer is not a rockmoc defect as far as we can tell: the CFD value is farther from
+  the measurement than the model is. But we did not test other wall-treatment models, so we cannot exclude
+  an error in either.
+\item Several of the checks that pass are informational; the 36 of 37 statement refers only to $\Isp$.
+\end{enumerate}
+
+\FloatBarrier
+\section{Extensions: shocks, inlets and jets}\label{sec:ext}
+
+The modules in this section are newer than the nozzle core. They are covered by closed-form checks
+and a handful of reference points, but not by a CFD campaign like \cref{sec:cfd}. We include them
+because they reuse the same gas, shock and MOC components and because their limitations
+are as informative as their successes.
+
+\subsection{Shock relations}
+\code{rockmoc.shocks} provides normal and oblique-shock relations, the $\theta$--$\beta$--$M$
+relation
+\begin{equation}
+\tan\theta=\frac{2\cot\beta\,(M^2\sin^2\beta-1)}{M^2(\gamma+\cos2\beta)+2},
+\label{eq:tbm}
+\end{equation}
+with detachment detection, and the Taylor--Maccoll conical shock \citep{anderson2003}, obtained by
+integrating the self-similar conical-flow equation for the velocity components $V_r(\vartheta)$ from the shock
+to the cone surface and shooting on the shock angle. For $M=2$, $\gamma=1.4$ it gives shock angles of
+$\beta=\SI{31.21}{\degree}$ for a $10^\circ$ cone and $\SI{37.80}{\degree}$ for a $20^\circ$ cone, which agree with the
+cone-shock data of NACA Report 1135 \citep{naca1135} (\cref{fig:cone}); the test suite checks the $10^\circ$ value
+against $31.2^\circ$ to $\pm0.1^\circ$.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.62\textwidth]{figures/fig_cone_shock.pdf}
+\caption{Shock angle against deflection: Taylor--Maccoll cone (solid) and oblique wedge shock (dotted) at four Mach numbers
+($\gamma=1.4$). Squares mark the $M=2$ $10^\circ$ and $20^\circ$ cones quoted in the text. The cone shock
+is always weaker than a wedge of the same angle.}
+\label{fig:cone}
+\end{figure}
+
+\subsection{Imperfectly expanded jets}
+For a jet of nozzle exit Mach number $M_e$ and nozzle pressure ratio NPR$=p_0/p_a$ the code gives
+closed-form estimates: the fully expanded Mach number
+$M_j=\sqrt{\frac{2}{\gamma-1}\left(\mathrm{NPR}^{\frac{\gamma-1}{\gamma}}-1\right)}$, the fully expanded diameter
+$D_j/D_e$, the Prandtl--Pack shock-cell length $L_s\approx\pi D_j\sqrt{M_j^2-1}/2.405$ \citep{pack1950}, and the
+Mach-disk position $L_{MD}/D_e=\sqrt{\mathrm{NPR}/2.4}$ \citep{crist1966}. For overexpanded jets the lip shock and its axis
+reflection (regular, Mach, or dual) follow from shock polars.
+
+To capture the structure a steady axisymmetric Euler solver (\code{rockmoc.euler}) is provided: a finite-volume
+MUSCL scheme with minmod limiting on primitive variables, an HLLC flux \citep{toro2009} and SSP-RK2 time
+stepping, with two perfect gases mixed by a passive scalar so that hot or foreign jets can be represented, and
+staircase immersed walls. A thin-shear-layer mixing-length turbulence model is optional:
+\begin{equation}
+\mu_t=\rho(\kappa_l\delta)^2\left|\frac{\partial u}{\partial r}\right|\Phi(M_c),\quad
+\Phi=0.23+0.77\,e^{-3.4M_c^2},
+\end{equation}
+with $\kappa_l=0.08$ (round jet, $0.098$ planar), $\delta$ the local 10--90\,\% velocity width and $M_c$ the
+convective Mach number, $Pr_t=0.9$ and $Sc_t=0.7$ \citep{wilcox2006}. Only thin-shear-layer stresses are included and
+the staircase walls are first order.
+
+Reported results (\cref{fig:jet}) come from single runs; they were run for a limited
+time and were \emph{not} converged to a residual tolerance. For NPR 5.5 and $M_e=1.5$ ($p_e/p_a=1.50$,
+$M_j=1.77$, $D_j/D_e=1.09$) the first three shock-cell lengths are $2.06$, $2.12$, $1.44\,D_e$ in the inviscid solver and
+$2.14$, $1.84$, $1.48\,D_e$ with the mixing-length model. The first cell is within $1.5\,\%$ (inviscid) and $2.4\,\%$
+(mixing length) of the Prandtl--Pack value of $2.09\,D_e$; the shorter downstream cells reflect shear-layer growth,
+which the closed form does not model. The Mach disk of a sonic
+jet at NPR 15 on a $200\times75$ grid with turbulence lies at $2.38\,D_e$ against $2.50\,D_e$ of \citet{crist1966}
+($-4.8\,\%$). Experimental jet data such as those of \citet{norum1982} have not yet been compared.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_jet.pdf}
+\caption{Jet shock-cell results of the \code{rockmoc.euler} solver (time-limited, not residual-converged runs).
+Left: lengths of the first three shock cells for NPR 5.5, $M_e=1.5$, inviscid and with mixing length; the Prandtl--Pack estimate applies to cell 1
+\citep{pack1950}. Right: Mach-disk distance for NPR 15, sonic exit, against \citet{crist1966}.}
+\label{fig:jet}
+\end{figure}
+
+\subsection{Mixed-compression inlets}
+\code{design\_inlet} designs a supersonic inlet for freestream Mach number $M_0$. The external compression
+uses $n_{\mathrm{ext}}$ oblique shocks of equal normal Mach number (the Oswatitsch optimum \citep{oswatitsch1947})
+focused on the cowl lip, the first being a Taylor--Maccoll cone for an axisymmetric inlet.
+Internal compression is isentropic from $M_{\mathrm{entry}}$ to $M_{\mathrm{throat}}$ along a planar MLN run backwards,
+followed by a terminal normal shock at the throat and a straight subsonic diffuser. Self-starting
+is judged by the Kantrowitz limit \citep{kantrowitz1945},
+$A_t/A_i\ge(A^*/A)(M_i)\,p_{01}/p_{02}(M_i)$; by default $M_{\mathrm{entry}}$ is the highest
+value that still starts with fixed geometry. Turbulent boundary layers on the ramp and cowl are marched with the
+integral method of \cref{sec:bl}; their displacement thickness is added to the internal duct. Incipient separation under shock
+interaction is flagged with Korkegi's criterion \citep{korkegi1975}, $p_2/p_1>1+0.3M^2$ for $M<4.5$, and the
+shock-train length follows Waltrup and Billig \citep{waltrup1973},
+\begin{equation}
+\frac{s\,(M^2-1)\,Re_\theta^{1/4}}{\sqrt{D\,\theta_{\mathrm{bl}}}}=50\left(\frac{p_2}{p_1}-1\right)+170\left(\frac{p_2}{p_1}-1\right)^2.
+\end{equation}
+
+\Cref{tab:inlet} and \cref{fig:inlet} show a design at $M_0=3$, $\gamma=1.4$, two external shocks, $M_{\mathrm{throat}}=1.3$
+and the default capture height $h_c=\SI{0.1}{m}$ at $p_\infty=\SI{20}{kPa}$, $T_\infty=\SI{217}{K}$. The
+total-pressure recovery is $0.771$ (planar) and $0.798$ (axisymmetric). The MIL-E-5007 reference curve,
+$\eta=1-0.075(M-1)^{1.35}$, gives $0.809$ at $M_0=3$, so the planar inlet is $4.6\,\%$ and the axisymmetric inlet
+$1.4\,\%$ below it. This reference is a statistical envelope of real inlets, not a physical bound; the comparison says only that the
+design is of plausible quality. At the throat the displacement thickness is about $0.009h_c$ on the ramp and $0.0038h_c$ on the cowl
+($Re_\theta\approx 1.6\times10^4$, $c_f\approx0.002$). Korkegi's criterion flags the second ramp shock
+(Mach 2.24, $p_2/p_1=2.87$) and the terminal shock ($M=1.3$, $p_2/p_1=1.81$) as separating, and the Waltrup--Billig shock-train
+length (\SI{0.10}{m}) exceeds the throat length (\SI{0.064}{m}), so the terminal shock does not fit in the throat of
+the planar design. For the axisymmetric version the shock-train length is \SI{0.071}{m} against a throat length of \SI{0.032}{m}.
+
+\begin{table}[tb]
+\centering
+\caption{Design-point results of \code{design\_inlet} for $M_0=3$, $\gamma=1.4$, two external shocks,
+$M_{\mathrm{throat}}=1.3$. Planar and axisymmetric (cone first) inlets.}
+\label{tab:inlet}
+\small
+\begin{tabular}{@{}lSS@{}}
+\toprule
+Quantity & {planar} & {axisymmetric} \\
+\midrule
+Entry Mach number $M_{\mathrm{entry}}$ & 1.474 & 1.474 \\
+Contraction $A_i/A_t$ & 1.087 & 1.087 \\
+Total-pressure recovery & 0.771 & 0.798 \\
+MIL-E-5007 reference, $1-0.075(M_0-1)^{1.35}$ & 0.809 & 0.809 \\
+Throat $\delta^*/h_c$, ramp / cowl & {0.0090 / 0.0038} & {0.0081 / 0.0023} \\
+$Re_\theta$ at throat & {$1.6\times10^4$} & {$1.5\times10^4$} \\
+Shock-train length [m] & 0.104 & 0.071 \\
+Throat length [m] & 0.064 & 0.032 \\
+Separating shocks (Korkegi) & {ramp 2, terminal} & {ramp 2, terminal} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_inlet.pdf}
+\caption{Left: planar mixed-compression inlet at $M_0=3$ from \code{design\_inlet} (ramp and cowl walls, cowl lip, oblique
+shocks focused on the lip). Right: total-pressure recovery of designs at $M_0=1.6$--4.5 against the MIL-E-5007 curve.}
+\label{fig:inlet}
+\end{figure}
+
+Off-design operation can be mapped by sweeping the engine-face Mach number (\code{inlet\_\allowbreak characteristic}, the ``cane
+curve'') or by running the Euler solver with staircase walls at each back pressure (\code{inlet\_map}). The
+latter is qualitative at present: staircase walls are first order and make the shock positions
+dependent on the grid. We have not computed hysteresis, and have no CFD or experimental validation of the inlet
+map or of the shock-train model on this geometry.
+
+\subsection{Other modules}
+The package also contains thrust-chamber sizing and a coupled regenerative-cooling march (Bartz heat flux, gas radiation,
+finned channel conduction, coolant correlations), and advanced concepts (dual-bell, expansion-deflection, linear plug, scarf nozzle, and
+a constrained contour optimiser). These are covered by unit tests only, with no validation shown
+here.
+
+\section{Limitations and future work}\label{sec:limits}
+
+\begin{itemize}
+\item \textbf{Inviscid core.} The supersonic flow is irrotational and isentropic; weak internal shocks (for example in a TOP bell) are
+  detected but not fitted, and separation is predicted with empirical criteria that scatter by about $20\,\%$ between
+  authors.
+\item \textbf{Code-to-code validation.} The OpenFOAM comparison is inviscid or RANS; both solvers were run by the same author
+  and the corrections described in \cref{sec:fix} were calibrated on the same cases. No rocket-scale thrust measurement is in the
+  data set. Real-gas effects are tested by one frozen LOX/RP-1 expansion; finite-rate chemistry and two-phase flow were not
+  run in CFD.
+\item \textbf{Boundary layer.} Integral methods have limited accuracy for strongly favourable pressure gradients and cooled
+  throats; film cooling is not modelled, and the cooled-wall CFD comparison disagrees.
+\item \textbf{Axis discretisation.} The MLN axis profile converges only first order in $n$ (\cref{sec:verif}).
+\item \textbf{Aerospike.} Truncated-spike base pressure is assumed equal to ambient, while CFD shows $1.21p_a$ at
+  design NPR, and the lip-fan model cannot represent shocks; a finer CFD mesh is needed to separate base-pressure and
+  wall-Mach effects. No open tabulated annular-plug experiment was found for validation.
+\item \textbf{Extensions (\cref{sec:ext}).} Jet runs are not residual-converged and use a thin-shear-layer model; the inlet map
+  uses staircase walls and no hysteresis result exists. The axisymmetric inlet treats the annulus after the cone as a
+  2-D channel and ignores shock--shock intersections ahead of the lip. Bleed enters only through a porous-wall flow-coefficient
+  knob.
+\item \textbf{Future work.} A blind CFD test set; experimental thrust and wall-pressure data for bells and aerospikes;
+  second-order MOC unit processes at the kernel; a cut-cell Euler solver; hysteresis and unstart of the inlet; comparison with
+  jet-pressure measurements \citep{norum1982}.
+\end{itemize}
+
+\section{Conclusions}\label{sec:conc}
+
+\textsc{rockmoc} is a compact, scriptable MOC nozzle designer whose outputs agree with tabulated gas-dynamic
+data and published nozzle measurements to within stated tolerances. After CFD-driven corrections its vacuum $\Isp$
+is within $\pm0.25\,\%$ of an OpenFOAM solution in 36 of 37 comparable nozzles, discharge coefficients match to
+$0.06\,\%$ (inviscid), and 291 of 333 gated CFD checks pass; we report all 42 failures, 38 of which are first-order axis
+discretisation at low characteristic count. The comparison also found and removed a double-counted divergence loss, a wrong Rao
+angle correlation, a non-physical planar wall and an unsuitable throat series, and showed that a fixed-wall aerospike model
+misses $6.8\,\%$ of overexpanded thrust. The shock, inlet and jet extensions work as engineering estimators and reproduce
+a few reference values, but have no CFD or experimental validation yet and should be used accordingly. The package is released under
+the MIT licence with a test suite of 176 passing tests (\cref{tab:tests}).
+
+\begin{table}[tb]
+\centering
+\caption{Test-suite summary (\code{py -3.12 -m pytest -q}, version 1.0.1). Counts are the per-file numbers from
+\code{pytest --collect-only}, grouped by area. Final run: \emph{176 passed, 1 skipped, 3 deselected} in \SI{155}{s}; the deselected tests carry the
+\code{slow} marker.}
+\label{tab:tests}
+\small
+\begin{tabular}{@{}lrp{8.6cm}@{}}
+\toprule
+Area & Tests & Content \\
+\midrule
+Core MOC, designers, API & 38 & unit processes, designer outputs, \code{DesignResult} API, v0.7 features \\
+Thermodynamics & 19 & perfect gas, variable-$\gamma$ tables, CEA/Cantera/CoolProp back-ends \\
+Accuracy and regressions & 60 & BL and throat accuracy, CFD-driven fixes, limits, production pipeline, NACA gold cases \\
+Planar, aerospike, throat & 11 & TM-X-1502 planar MLN, Lee/Vernacchia spike, Euler-throat convergence \\
+Separation & 8 & criteria, recovery $\Cf$ \\
+Student tools, sweeps & 17 & unit-aware reports, parametric sweeps \\
+Validation suites & 5 & deep, experimental, report writer \\
+Extensions & 18 & inlet, jet and shocks (6), engine (4), advanced concepts (8) \\
+\midrule
+Total (collected) & 176 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{Code and data availability}
+The source code, tests, documentation and all validation data (OpenFOAM case set-ups, extracted results, comparison scripts and
+figures) are at \url{https://github.com/shanthoshkv/rockmoc} under the MIT licence \citep{rockmoc}. This paper
+describes version 1.0.1 (\code{CITATION.cff}, \code{pyproject.toml}); the extensions of \cref{sec:ext} and some figures correspond to
+the working tree of that release. \code{paper/make\_figures.py} regenerates every figure of this paper from the repository.
+
+\section*{Acknowledgements}
+The author thanks the open-source communities behind NumPy, SciPy, Matplotlib, OpenFOAM and Cantera, and
+the authors of the public technical reports used as references.
+
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+
+\end{document}

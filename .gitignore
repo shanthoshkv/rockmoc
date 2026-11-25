@@ -148,3 +148,22 @@ tests/graphs/
 # ----- Portfolio site (local / deploy separately) -----
 website/
 dist_new/
+
+# ----- Large CFD / report artefacts (archived on Zenodo, not in git) -----
+cfd_validation/cases/
+cfd_validation/cases_v1/
+validation/data/cfd/
+validation/data/case_setup/
+validation/latex/
+validation/rockmoc_CFD_validation_report.pdf
+
+# ----- LaTeX build output -----
+paper/*.aux
+paper/*.log
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.out
+paper/*.blg
+paper/rockmoc.pdf
+paper/arxiv_submission.tar.gz
+paper/__pycache__/

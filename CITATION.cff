@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use rockmoc, please cite it as below."
+title: "rockmoc: Method of characteristics rocket nozzle design in Python"
+authors:
+  - family-names: "KV"
+    given-names: "Shanthosh"
+version: 1.0.1
+license: MIT
+repository-code: "https://github.com/shanthoshkv/rockmoc"

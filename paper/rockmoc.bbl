@@ -1,0 +1,253 @@
+\begin{thebibliography}{40}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Zucrow and Hoffman(1977)]{zucrow1977}
+Maurice~J. Zucrow and Joe~D. Hoffman.
+\newblock \emph{Gas Dynamics, Volume {II}: Multidimensional Flow}.
+\newblock Wiley, New York, 1977.
+
+\bibitem[Anderson(2003)]{anderson2003}
+John~D. Anderson.
+\newblock \emph{Modern Compressible Flow: With Historical Perspective}.
+\newblock McGraw-Hill, New York, 3 edition, 2003.
+
+\bibitem[Rao(1958)]{rao1958}
+G.~V.~R. Rao.
+\newblock Exhaust nozzle contour for optimum thrust.
+\newblock \emph{Jet Propulsion}, 28\penalty0 (6):\penalty0 377--382, 1958.
+
+\bibitem[Rao(1960)]{rao1960}
+G.~V.~R. Rao.
+\newblock Approximation of optimum thrust nozzle contour.
+\newblock \emph{ARS Journal}, 30\penalty0 (6):\penalty0 561, 1960.
+
+\bibitem[Huzel and Huang(1992)]{huzel1992}
+Dieter~K. Huzel and David~H. Huang.
+\newblock \emph{Modern Engineering for Design of Liquid-Propellant Rocket
+  Engines}, volume 147 of \emph{Progress in Astronautics and Aeronautics}.
+\newblock American Institute of Aeronautics and Astronautics, Washington, DC,
+  1992.
+
+\bibitem[Sutton and Biblarz(2016)]{sutton2016}
+George~P. Sutton and Oscar Biblarz.
+\newblock \emph{Rocket Propulsion Elements}.
+\newblock Wiley, Hoboken, NJ, 9 edition, 2016.
+
+\bibitem[Hagemann et~al.(1998)Hagemann, Immich, Nguyen, and
+  Dumnov]{hagemann1998}
+G.~Hagemann, H.~Immich, T.~V. Nguyen, and G.~E. Dumnov.
+\newblock Advanced rocket nozzles.
+\newblock \emph{Journal of Propulsion and Power}, 14\penalty0 (5):\penalty0
+  620--634, 1998.
+
+\bibitem[{NASA}(1976)]{sp8120}
+{NASA}.
+\newblock Liquid rocket engine nozzles.
+\newblock Space Vehicle Design Criteria (Chemical Propulsion) SP-8120, NASA,
+  1976.
+
+\bibitem[Gordon and McBride(1994)]{gordon1994}
+Sanford Gordon and Bonnie~J. McBride.
+\newblock Computer program for calculation of complex chemical equilibrium
+  compositions and applications. {I}. analysis.
+\newblock Reference Publication 1311, NASA, 1994.
+
+\bibitem[Sauer(1947)]{sauer1947}
+R.~Sauer.
+\newblock General characteristics of the flow through nozzles at near critical
+  speeds.
+\newblock Technical Memorandum 1147, National Advisory Committee for
+  Aeronautics, 1947.
+
+\bibitem[Hall(1962)]{hall1962}
+I.~M. Hall.
+\newblock Transonic flow in two-dimensional and axially-symmetric nozzles.
+\newblock \emph{Quarterly Journal of Mechanics and Applied Mathematics},
+  15\penalty0 (4):\penalty0 487--508, 1962.
+
+\bibitem[Kliegel and Levine(1969)]{kliegel1969}
+J.~R. Kliegel and J.~N. Levine.
+\newblock Transonic flow in small throat radius of curvature nozzles.
+\newblock \emph{AIAA Journal}, 7\penalty0 (7):\penalty0 1375--1378, 1969.
+
+\bibitem[Shames and Seashore(1948)]{shames1948}
+Harold Shames and Ferris~L. Seashore.
+\newblock Design data for graphical construction of two-dimensional
+  sharp-edge-throat supersonic nozzles.
+\newblock Research Memorandum E8J12, National Advisory Committee for
+  Aeronautics, 1948.
+
+\bibitem[Vanco and Goldman(1968)]{vanco1968}
+Michael~R. Vanco and Louis~J. Goldman.
+\newblock Computer program for design of two-dimensional supersonic nozzle with
+  sharp-edged throat.
+\newblock Technical Memorandum X-1502, NASA, 1968.
+
+\bibitem[Angelino(1964)]{angelino1964}
+Gianfranco Angelino.
+\newblock Approximate method for plug nozzle design.
+\newblock \emph{AIAA Journal}, 2\penalty0 (10):\penalty0 1834--1835, 1964.
+
+\bibitem[Bartz(1957)]{bartz1957}
+Donald~R. Bartz.
+\newblock A simple equation for rapid estimation of rocket nozzle convective
+  heat transfer coefficients.
+\newblock \emph{Jet Propulsion}, 27\penalty0 (1):\penalty0 49--51, 1957.
+
+\bibitem[Schmucker(1984)]{schmucker1984}
+R.~H. Schmucker.
+\newblock Flow processes in overexpanded chemical rocket nozzles. part 1: Flow
+  separation.
+\newblock Technical Memorandum 77396, NASA, 1984.
+
+\bibitem[{\"O}stlund and Muhammad-Klingmann(2005)]{ostlund2005}
+Jan {\"O}stlund and Bj{\"o}rn Muhammad-Klingmann.
+\newblock Supersonic flow separation with application to rocket engine nozzles.
+\newblock \emph{Applied Mechanics Reviews}, 58\penalty0 (3):\penalty0 143--177,
+  2005.
+
+\bibitem[Harris et~al.(2020)Harris, Millman, van~der Walt, et~al.]{harris2020}
+Charles~R. Harris, K.~Jarrod Millman, St{\'e}fan~J. van~der Walt, et~al.
+\newblock Array programming with {NumPy}.
+\newblock \emph{Nature}, 585:\penalty0 357--362, 2020.
+\newblock \doi{10.1038/s41586-020-2649-2}.
+
+\bibitem[Virtanen et~al.(2020)Virtanen, Gommers, Oliphant,
+  et~al.]{virtanen2020}
+Pauli Virtanen, Ralf Gommers, Travis~E. Oliphant, et~al.
+\newblock {SciPy} 1.0: Fundamental algorithms for scientific computing in
+  {Python}.
+\newblock \emph{Nature Methods}, 17:\penalty0 261--272, 2020.
+\newblock \doi{10.1038/s41592-019-0686-2}.
+
+\bibitem[Hunter(2007)]{hunter2007}
+John~D. Hunter.
+\newblock Matplotlib: A 2{D} graphics environment.
+\newblock \emph{Computing in Science \& Engineering}, 9\penalty0 (3):\penalty0
+  90--95, 2007.
+\newblock \doi{10.1109/MCSE.2007.55}.
+
+\bibitem[{Ames Research Staff}(1953)]{naca1135}
+{Ames Research Staff}.
+\newblock Equations, tables, and charts for compressible flow.
+\newblock Report 1135, National Advisory Committee for Aeronautics, 1953.
+
+\bibitem[Boldman et~al.(1969)Boldman, Schmidt, and Ehlers]{boldman1969}
+D.~R. Boldman, J.~F. Schmidt, and R.~C. Ehlers.
+\newblock Experimental and theoretical turbulent boundary layer development in
+  a mach 4.4 water-cooled conical nozzle.
+\newblock Technical Note D-5377, NASA, 1969.
+
+\bibitem[Cuffel et~al.(1969)Cuffel, Back, and Massier]{cuffel1969}
+R.~F. Cuffel, L.~H. Back, and P.~F. Massier.
+\newblock Transonic flowfield in a supersonic nozzle with small throat radius
+  of curvature.
+\newblock \emph{AIAA Journal}, 7\penalty0 (7):\penalty0 1364--1366, 1969.
+
+\bibitem[Arrington et~al.(1996)Arrington, Reed, and Rivera]{arrington1996}
+Lynn~A. Arrington, Brian~D. Reed, and Angel Rivera.
+\newblock A performance comparison of two small rocket nozzles.
+\newblock Technical Memorandum 107285, NASA, 1996.
+
+\bibitem[{OpenCFD Ltd}(2024)]{openfoam}
+{OpenCFD Ltd}.
+\newblock {OpenFOAM} v2412.
+\newblock \url{https://www.openfoam.com}, 2024.
+
+\bibitem[Greenshields et~al.(2010)Greenshields, Weller, Gasparini, and
+  Reese]{greenshields2010}
+Christopher~J. Greenshields, Henry~G. Weller, Luca Gasparini, and Jason~M.
+  Reese.
+\newblock Implementation of semi-discrete, non-staggered central schemes in a
+  colocated, polyhedral, finite volume framework, for high-speed viscous flows.
+\newblock \emph{International Journal for Numerical Methods in Fluids},
+  63\penalty0 (1):\penalty0 1--21, 2010.
+\newblock \doi{10.1002/fld.2069}.
+
+\bibitem[Kurganov and Tadmor(2000)]{kurganov2000}
+Alexander Kurganov and Eitan Tadmor.
+\newblock New high-resolution central schemes for nonlinear conservation laws
+  and convection--diffusion equations.
+\newblock \emph{Journal of Computational Physics}, 160\penalty0 (1):\penalty0
+  241--282, 2000.
+\newblock \doi{10.1006/jcph.2000.6459}.
+
+\bibitem[Menter(1994)]{menter1994}
+Florian~R. Menter.
+\newblock Two-equation eddy-viscosity turbulence models for engineering
+  applications.
+\newblock \emph{AIAA Journal}, 32\penalty0 (8):\penalty0 1598--1605, 1994.
+\newblock \doi{10.2514/3.12149}.
+
+\bibitem[Roache(1994)]{roache1994}
+Patrick~J. Roache.
+\newblock Perspective: A method for uniform reporting of grid refinement
+  studies.
+\newblock \emph{Journal of Fluids Engineering}, 116\penalty0 (3):\penalty0
+  405--413, 1994.
+\newblock \doi{10.1115/1.2910291}.
+
+\bibitem[Pack(1950)]{pack1950}
+D.~C. Pack.
+\newblock A note on {Prandtl}'s formula for the wave-length of a supersonic gas
+  jet.
+\newblock \emph{Quarterly Journal of Mechanics and Applied Mathematics},
+  3\penalty0 (2):\penalty0 173--181, 1950.
+
+\bibitem[Crist et~al.(1966)Crist, Sherman, and Glass]{crist1966}
+S.~Crist, P.~M. Sherman, and D.~R. Glass.
+\newblock Study of the highly underexpanded sonic jet.
+\newblock \emph{AIAA Journal}, 4\penalty0 (1):\penalty0 68--71, 1966.
+
+\bibitem[Toro(2009)]{toro2009}
+Eleuterio~F. Toro.
+\newblock \emph{Riemann Solvers and Numerical Methods for Fluid Dynamics: A
+  Practical Introduction}.
+\newblock Springer, Berlin, 3 edition, 2009.
+
+\bibitem[Wilcox(2006)]{wilcox2006}
+David~C. Wilcox.
+\newblock \emph{Turbulence Modeling for {CFD}}.
+\newblock DCW Industries, La Ca{\~n}ada, CA, 3 edition, 2006.
+
+\bibitem[Norum and Seiner(1982)]{norum1982}
+T.~D. Norum and J.~M. Seiner.
+\newblock Measurements of mean static pressure and far field acoustics of
+  shock-containing supersonic jets.
+\newblock Technical Memorandum 84521, NASA, 1982.
+
+\bibitem[Oswatitsch(1947)]{oswatitsch1947}
+K.~Oswatitsch.
+\newblock Pressure recovery for missiles with reaction propulsion at high
+  supersonic speeds (the efficiency of shock diffusers).
+\newblock Technical Memorandum 1140, National Advisory Committee for
+  Aeronautics, 1947.
+
+\bibitem[Kantrowitz and Donaldson(1945)]{kantrowitz1945}
+Arthur Kantrowitz and Coleman~duP. Donaldson.
+\newblock Preliminary investigation of supersonic diffusers.
+\newblock Advance Confidential Report L5D20, National Advisory Committee for
+  Aeronautics, 1945.
+
+\bibitem[Korkegi(1975)]{korkegi1975}
+Robert~H. Korkegi.
+\newblock Comparison of shock-induced two- and three-dimensional incipient
+  turbulent separation.
+\newblock \emph{AIAA Journal}, 13\penalty0 (4):\penalty0 534--535, 1975.
+
+\bibitem[Waltrup and Billig(1973)]{waltrup1973}
+P.~J. Waltrup and F.~S. Billig.
+\newblock Structure of shock waves in cylindrical ducts.
+\newblock \emph{AIAA Journal}, 11\penalty0 (10):\penalty0 1404--1408, 1973.
+
+\bibitem[KV(2026)]{rockmoc}
+Shanthosh KV.
+\newblock rockmoc: Method of characteristics rocket nozzle design in {Python}.
+\newblock \url{https://github.com/shanthoshkv/rockmoc}, 2026.
+\newblock Version 1.0.1, MIT license.
+
+\end{thebibliography}
