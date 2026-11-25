@@ -71,7 +71,11 @@ def _build(ox: str, fuel: str, of: float, pc: float, mode: str, eps_max: float, 
     fz = 1 if mode == "frozen" else 0
     kw = {"frozen": fz, "frozenAtThroat": fz}
 
-    eps = np.geomspace(1.003, eps_max, n)
+    # ε − 1 ∝ (M − 1)² near the throat: a plain geometric ε grid leaves M 1.07 → 1.34 with
+    # no node, which cost ~0.3 % in the MOC thrust integral. Cluster a third of the
+    # nodes in ε − 1 ∈ [5e-4, 0.5] (M ≈ 1.03–1.6).
+    n_t = n // 3
+    eps = np.unique(np.r_[1.0 + np.geomspace(5e-4, 0.5, n_t), np.geomspace(1.5, eps_max, n - n_t)])
     M, pr, T, a, rho, h = ([] for _ in range(6))
     chamber = throat = None
     for e in eps:

@@ -1,7 +1,7 @@
 """Variable-γ gas adapter: ExpansionTable → PerfectGas-like API for MOC.
 
 Uses local γ(M) and integrated ν(M) from the table for Prandtl–Meyer and
-area–Mach, while isentropic p,T ratios use local γ at the evaluation point.
+area–Mach; p, T and sound speed come straight from the table (variable R included).
 """
 
 from __future__ import annotations
@@ -119,6 +119,14 @@ class VariableGammaGas:
         """T0/T."""
         arr = np.clip(np.asarray(M, dtype=np.float64), self.table.M[0], self.table.M[-1])
         out = np.exp(-self._lnT_M(arr))
+        return float(out) if out.ndim == 0 else out
+
+    def sound_speed_at_mach(self, M: ArrayLike) -> NDArray | float:
+        """Local sound speed [m/s] from the table (a² = γ_s p/ρ: variable R included)."""
+        if not hasattr(self, "_lna_M"):
+            self._lna_M = PchipInterpolator(self.table.M, np.log(self.table.a))
+        arr = np.clip(np.asarray(M, dtype=np.float64), self.table.M[0], self.table.M[-1])
+        out = np.exp(self._lna_M(arr))
         return float(out) if out.ndim == 0 else out
 
     def pe_pc_from_mach(self, M: ArrayLike) -> NDArray | float:

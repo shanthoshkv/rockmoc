@@ -238,27 +238,93 @@ def regen_march(x, r, h_g, Taw, *, mdot: float, T_in: float, p_in: float, n_chan
 
 
 # ----------------------------------------------------------------------------- engine
-def design_engine(thrust, pc, Tc, gas, *, kind="rao", pa=0.0, Tw=800.0, L_star=1.0,
+# Cantera mechanisms for chemistry="kinetic": fuel tag → (mechanism, species, molar mass)
+_KINETIC_FUELS = {"H2": ("h2o2.yaml", "H2", 2.016), "CH4": ("gri30.yaml", "CH4", 16.043)}
+
+
+def _kinetic_reactants(ox: str, fuel: str, of: float) -> tuple[str, str]:
+    """(mechanism, Cantera reactant string) for an O2 / H2 or CH4 pair at mass O/F ``of``."""
+    f = fuel.upper().replace("-", "")
+    tag = "H2" if "H2" in f else "CH4" if ("CH4" in f or "METHANE" in f) else None
+    if tag is None or "O" not in ox.upper() or "N2O4" in ox.upper():
+        raise ValueError(f"chemistry='kinetic' has no built-in mechanism for {ox}/{fuel}; pass "
+                         "kinetic={'mechanism': ..., 'reactants': ...} (O2/H2 and O2/CH4 built in)")
+    mech, sp, W = _KINETIC_FUELS[tag]
+    # ponytail: reactants at 300 K (no cryogenic enthalpy); η_kin is a ratio, so the
+    # ~1 % Tc offset largely cancels. Absolute Isp still comes from the CEA table.
+    return mech, f"{sp}:{1.0 / W:.6g}, O2:{of / 31.998:.6g}"
+
+
+def design_engine(thrust, pc, Tc=None, gas=None, *, kind="rao", pa=0.0, Tw=800.0, L_star=1.0,
                   contraction=None, heat_method="bartz", coolant: dict | None = None,
-                  coolant_mdot=None, coolant_cp=None, **spec_kw) -> dict[str, Any]:
+                  coolant_mdot=None, coolant_cp=None, propellants: tuple | None = None,
+                  chemistry: str = "frozen", kinetic: dict | None = None,
+                  **spec_kw) -> dict[str, Any]:
     """Size throat for ``thrust`` [N] at ``pa``; nozzle, chamber, heat flux, cooling.
 
     ``spec_kw`` → :class:`DesignSpec` (``exit_mach=`` / ``area_ratio=``). ``coolant`` →
     :func:`regen_march` keywords (``mdot, T_in, p_in, n_channels, channel_width,
     channel_height, fluid`` ...). ``coolant_mdot/cp`` give a plain energy balance.
+
+    Real-gas chemistry: ``propellants=(ox, fuel, of)`` replaces ``gas``/``Tc`` with a NASA
+    CEA expansion table (RocketCEA). ``chemistry``:
+
+    * ``"frozen"``      composition frozen at the throat (lower bound on Isp)
+    * ``"equilibrium"`` shifting equilibrium (upper bound)
+    * ``"kinetic"``     shifting-equilibrium table × η_kin from a Cantera finite-rate
+      march along the final wall (:func:`rockmoc.thermo.kinetics.kinetic_nozzle`);
+      O2/H2 and O2/CH4 built in, others via ``kinetic={"mechanism", "reactants"}``.
+      The throat is re-sized once with η_kin.
     """
     from rockmoc import design_ideal, design_mln, design_rao, design_tic
 
+    if chemistry not in ("frozen", "equilibrium", "kinetic"):
+        raise ValueError(f"chemistry must be frozen, equilibrium or kinetic; got {chemistry!r}")
+    chem = {"model": "perfect" if propellants is None else chemistry, "eta_kinetic": 1.0}
+    if propellants is not None:
+        from rockmoc.thermo.cea_table import build_cea_table
+        from rockmoc.thermo.variable_gamma import VariableGammaGas
+
+        ox, fuel, of = propellants
+        eps_req = float(spec_kw.get("area_ratio") or 0.0)
+        tb = build_cea_table(ox, fuel, float(of), pc, eps_max=max(400.0, 1.5 * eps_req),
+                             mode="frozen" if chemistry == "frozen" else "equilibrium")
+        gas, Tc = VariableGammaGas(tb), tb.Tc
+    elif gas is None or Tc is None:
+        raise ValueError("give gas and Tc, or propellants=(ox, fuel, of)")
+    if chemistry == "kinetic" and propellants is None:
+        raise ValueError("chemistry='kinetic' needs propellants=(ox, fuel, of)")
+    # Bartz / BL heat flux assume one γ: use the throat value of a tabulated gas
+    from rockmoc.thermo.perfect_gas import PerfectGas
+
+    heat_gas = gas if isinstance(gas, PerfectGas) else PerfectGas(gas.gamma, gas.R)
+
     fn = {"rao": design_rao, "mln": design_mln, "ideal": design_ideal, "tic": design_tic}[kind]
-    Cf = fn(DesignSpec(gas, throat_radius=1.0, **spec_kw)).performance(pc, Tc, pa)["Cf_amb"]
-    Rt = float(np.sqrt(thrust / (Cf * pc) / np.pi))
-    des = fn(DesignSpec(gas, throat_radius=Rt, **spec_kw))
+
+    def build(eta):
+        Cf = fn(DesignSpec(gas, throat_radius=1.0, **spec_kw)).performance(
+            pc, Tc, pa, eta_chemical=eta)["Cf_amb"]
+        Rt = float(np.sqrt(thrust / (Cf * pc) / np.pi))
+        return Rt, fn(DesignSpec(gas, throat_radius=Rt, **spec_kw))
+
+    Rt, des = build(1.0)
+    if chemistry == "kinetic":
+        from rockmoc.thermo.kinetics import kinetic_nozzle
+
+        mech, reac = ((kinetic["mechanism"], kinetic["reactants"]) if kinetic
+                      else _kinetic_reactants(ox, fuel, float(of)))
+        c = des.contour
+        k = kinetic_nozzle(mechanism=mech, reactants=reac, pc=pc, x=c.x - c.x[0], r=c.r)
+        chem.update(eta_kinetic=float(k.eta_kinetic), frac_kinetic=float(k.frac_kinetic),
+                    Isp_kinetic_1d=float(k.Isp_kinetic), mechanism=mech)
+        Rt, des = build(chem["eta_kinetic"])  # throat grows by 1/√η to keep the thrust
     ch = chamber_contour(Rt, L_star=L_star, contraction=contraction)
     rc = des.spec.throat_rc_over_rt
     x = np.r_[ch["x"][:-1], des.contour.x - des.contour.x[0]]
     r = np.r_[ch["r"][:-1], des.contour.r]
-    heat = heat_flux(x, r, Rt, gas, pc, Tc, Tw, rc_mean=0.5 * (1.5 + rc), method=heat_method)
-    out = {"throat_radius": Rt, "design": des, "performance": des.performance(pc, Tc, pa),
+    heat = heat_flux(x, r, Rt, heat_gas, pc, Tc, Tw, rc_mean=0.5 * (1.5 + rc), method=heat_method)
+    out = {"throat_radius": Rt, "design": des, "Tc": Tc, "chemistry": chem,
+           "performance": des.performance(pc, Tc, pa, eta_chemical=chem["eta_kinetic"]),
            "chamber": ch, "heat": heat, "q_max_W_m2": float(heat["q"].max())}
     if coolant:
         out["cooling"] = regen_march(x, r, heat["h"], heat["Taw"], q_rad=heat["q_rad"],

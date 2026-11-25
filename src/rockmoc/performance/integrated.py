@@ -114,10 +114,14 @@ def moc_thrust_efficiency(
 
     wa = analyze_wall(contour, gas, n_chars=n_chars, rc_over_rt=rc_over_rt)
     g0 = float(gas.gamma)
+    # Tabulated (CEA) gases carry a(M) directly; a = √(γRT) with fixed R is wrong under
+    # shifting equilibrium, where the molecular weight changes along the nozzle.
+    a_tab = getattr(gas, "sound_speed_at_mach", None)
 
-    def st(M: float) -> tuple[float, float, float]:  # p/p0, γ_local, a/a0
+    def st(M: float) -> tuple[float, float, float]:  # p/p0, γ_local, a (any fixed scale)
         g = float(gas.gamma_at_mach(M))
-        return float(gas.pe_pc_from_mach(M)), g, math.sqrt(g / g0 / float(gas.temperature_ratio(M)))
+        a = float(a_tab(M)) if a_tab else math.sqrt(g / g0 / float(gas.temperature_ratio(M)))
+        return float(gas.pe_pc_from_mach(M)), g, a
 
     s0 = min(a + b for a, b in wa.points)
     line = sorted((p for (a, b), p in wa.points.items() if a + b == s0), key=lambda p: p.r)

@@ -1,3 +1,4 @@
+import pytest
 import numpy as np
 from scipy.integrate import trapezoid
 
@@ -45,3 +46,25 @@ def test_wsgg_radiation_and_niino_curvature():
     h = on["heat"]
     hf = heat_flux(h["x"], h["r"], on["throat_radius"], G, 5e6, 3300.0, x_h2o=0.35, x_co2=0.15)
     assert 0 < hf["q_rad"][0] < hf["q_conv"][0]
+
+
+def test_engine_real_gas_chemistry_brackets():
+    """CEA tables: 1-D Isp = CEA in both modes; kinetic lies between frozen and equilibrium."""
+    pytest.importorskip("rocketcea")
+    pytest.importorskip("cantera")
+    from rocketcea.cea_obj import CEA_Obj
+
+    kw = dict(pa=0.0, area_ratio=40.0, propellants=("LOX", "LH2", 6.0))
+    r = {c: design_engine(20e3, 5e6, chemistry=c, **kw) for c in ("frozen", "equilibrium", "kinetic")}
+    cea = CEA_Obj(oxName="LOX", fuelName="LH2")
+    for c, fz in (("frozen", 1), ("equilibrium", 0)):
+        p = r[c]["performance"]
+        isp_1d = p["Isp_vac_s"] / p["loss_stack"]["eta_geometric"]
+        assert isp_1d == pytest.approx(cea.get_Isp(5e6 / 6894.757, 6.0, 40.0, frozen=fz,
+                                                   frozenAtThroat=fz), rel=2e-3)
+        assert 0.97 < p["loss_stack"]["eta_geometric"] < 1.0
+    isp = {c: r[c]["performance"]["Isp_vac_s"] for c in r}
+    assert isp["frozen"] < isp["kinetic"] < isp["equilibrium"]
+    k = r["kinetic"]
+    assert 0.9 < k["chemistry"]["eta_kinetic"] < 1.0
+    assert k["performance"]["thrust_vac_N"] == pytest.approx(20e3, rel=2e-3)  # re-sized throat
