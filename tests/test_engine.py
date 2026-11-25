@@ -54,7 +54,7 @@ def test_engine_real_gas_chemistry_brackets():
     pytest.importorskip("cantera")
     from rocketcea.cea_obj import CEA_Obj
 
-    kw = dict(pa=0.0, area_ratio=40.0, propellants=("LOX", "LH2", 6.0))
+    kw = dict(pa=0.0, area_ratio=40.0, propellants=("LOX", "LH2", 6.0), friction=False)
     r = {c: design_engine(20e3, 5e6, chemistry=c, **kw) for c in ("frozen", "equilibrium", "kinetic")}
     cea = CEA_Obj(oxName="LOX", fuelName="LH2")
     for c, fz in (("frozen", 1), ("equilibrium", 0)):
@@ -68,3 +68,17 @@ def test_engine_real_gas_chemistry_brackets():
     k = r["kinetic"]
     assert 0.9 < k["chemistry"]["eta_kinetic"] < 1.0
     assert k["performance"]["thrust_vac_N"] == pytest.approx(20e3, rel=2e-3)  # re-sized throat
+
+
+def test_engine_friction_and_uncertainty_budget():
+    """Friction loss lowers Isp but the re-sized throat holds the thrust; budget is RSS of parts."""
+    kw = dict(gas=G, Tc=3300.0, area_ratio=30.0, pa=0.0)
+    e0 = design_engine(50e3, 7e6, friction=False, **kw)
+    e = design_engine(50e3, 7e6, uncertainty=True, **kw)
+    p0, p = e0["performance"], e["performance"]
+    assert 0.005 < e["delta_cf_friction"] / p0["Cf_vac"] < 0.04
+    assert p["Isp_vac_s"] < p0["Isp_vac_s"] and e["throat_radius"] > e0["throat_radius"]
+    assert p["thrust_vac_N"] == pytest.approx(50e3, rel=2e-3)
+    u = e["isp_uncertainty"]
+    assert u["discretisation_s"] > 0 and u["friction_s"] > 0 and np.isnan(u["chemistry_s"])
+    assert u["total_s"] == pytest.approx(np.hypot(u["discretisation_s"], u["friction_s"]))

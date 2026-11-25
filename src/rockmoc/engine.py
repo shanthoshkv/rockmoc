@@ -268,6 +268,7 @@ def design_engine(thrust, pc, Tc=None, gas=None, *, kind="rao", pa=0.0, Tw=800.0
                   contraction=None, heat_method="integral", coolant: dict | None = None,
                   coolant_mdot=None, coolant_cp=None, propellants: tuple | None = None,
                   chemistry: str = "frozen", kinetic: dict | None = None,
+                  friction: bool = True, uncertainty: bool = False,
                   **spec_kw) -> dict[str, Any]:
     """Size throat for ``thrust`` [N] at ``pa``; nozzle, chamber, heat flux, cooling.
 
@@ -284,6 +285,16 @@ def design_engine(thrust, pc, Tc=None, gas=None, *, kind="rao", pa=0.0, Tw=800.0
       march along the final wall (:func:`rockmoc.thermo.kinetics.kinetic_nozzle`);
       O2/H2 and O2/CH4 built in, others via ``kinetic={"mechanism", "reactants"}``.
       The throat is re-sized once with η_kin.
+
+    ``friction``: wall friction / displacement loss of the wall as designed, from the
+    momentum-energy integral BL at ``Tw`` (``delta_cf_uncorrected_vac``; CFD v2: −0.14 %
+    Isp on a viscous MLN). ``out["boundary_layer"].corrected`` is the BL-opened wall.
+
+    ``uncertainty``: ``out["isp_uncertainty"]`` = vacuum-Isp 1σ-style budget [s] —
+    discretisation (n/2 rerun, Richardson), chemistry (kinetic rates ×0.5…×2, or half the
+    frozen–equilibrium span) and friction (integral vs empirical BL, ≥ 20 % of the loss),
+    root-sum-squared. Model-form errors outside these (e.g. 2-D throat heat transfer,
+    combustion efficiency) are not included.
     """
     from rockmoc import design_ideal, design_mln, design_rao, design_tic
 
@@ -309,32 +320,91 @@ def design_engine(thrust, pc, Tc=None, gas=None, *, kind="rao", pa=0.0, Tw=800.0
     heat_gas = gas if isinstance(gas, PerfectGas) else PerfectGas(gas.gamma, gas.R)
 
     fn = {"rao": design_rao, "mln": design_mln, "ideal": design_ideal, "tic": design_tic}[kind]
+    Tw_bl = float(Tw) if np.ndim(Tw) == 0 else None  # ponytail: array Tw spans the chamber too
 
-    def build(eta):
+    def bl_of(d, method="integral"):
+        from rockmoc.analysis.boundary_layer import correct_wall_bl
+
+        return correct_wall_bl(d.contour, gas, throat_radius=d.spec.throat_radius, pc=pc, Tc=Tc,
+                               wall_temperature=Tw_bl, method=method)
+
+    def build(eta, dcf):
         Cf = fn(DesignSpec(gas, throat_radius=1.0, **spec_kw)).performance(
-            pc, Tc, pa, eta_chemical=eta)["Cf_amb"]
+            pc, Tc, pa, eta_chemical=eta, delta_cf_friction=dcf)["Cf_amb"]
         Rt = float(np.sqrt(thrust / (Cf * pc) / np.pi))
         return Rt, fn(DesignSpec(gas, throat_radius=Rt, **spec_kw))
 
-    Rt, des = build(1.0)
+    Rt, des = build(1.0, 0.0)
+    eta, dcf, bl = 1.0, 0.0, None
     if chemistry == "kinetic":
         from rockmoc.thermo.kinetics import kinetic_nozzle
 
         mech, reac = ((kinetic["mechanism"], kinetic["reactants"]) if kinetic
                       else _kinetic_reactants(ox, fuel, float(of)))
-        c = des.contour
-        k = kinetic_nozzle(mechanism=mech, reactants=reac, pc=pc, x=c.x - c.x[0], r=c.r)
-        chem.update(eta_kinetic=float(k.eta_kinetic), frac_kinetic=float(k.frac_kinetic),
+
+        def kin(d, mult=1.0):
+            c = d.contour
+            return kinetic_nozzle(mechanism=mech, reactants=reac, pc=pc, x=c.x - c.x[0], r=c.r,
+                                  rate_multiplier=mult)
+
+        k = kin(des)
+        eta = float(k.eta_kinetic)
+        chem.update(eta_kinetic=eta, frac_kinetic=float(k.frac_kinetic),
                     Isp_kinetic_1d=float(k.Isp_kinetic), mechanism=mech)
-        Rt, des = build(chem["eta_kinetic"])  # throat grows by 1/√η to keep the thrust
+    if friction:
+        # wall as designed (not BL-opened): core sees the effective ε, plus momentum deficit
+        bl = bl_of(des)
+        dcf = float(bl.meta["delta_cf_uncorrected_vac"])
+    if eta != 1.0 or dcf:
+        Rt, des = build(eta, dcf)  # re-size the throat so the delivered thrust holds
     ch = chamber_contour(Rt, L_star=L_star, contraction=contraction)
     rc = des.spec.throat_rc_over_rt
     x = np.r_[ch["x"][:-1], des.contour.x - des.contour.x[0]]
     r = np.r_[ch["r"][:-1], des.contour.r]
     heat = heat_flux(x, r, Rt, heat_gas, pc, Tc, Tw, rc_mean=0.5 * (1.5 + rc), method=heat_method)
-    out = {"throat_radius": Rt, "design": des, "Tc": Tc, "chemistry": chem,
-           "performance": des.performance(pc, Tc, pa, eta_chemical=chem["eta_kinetic"]),
+    perf = des.performance(pc, Tc, pa, eta_chemical=eta, delta_cf_friction=dcf)
+    out = {"throat_radius": Rt, "design": des, "Tc": Tc, "chemistry": chem, "performance": perf,
+           "delta_cf_friction": dcf, "boundary_layer": bl,
            "chamber": ch, "heat": heat, "q_max_W_m2": float(heat["q"].max())}
+    if uncertainty:
+        g0, I0 = 9.80665, perf["Isp_vac_s"]
+        cstar = float(gas.characteristic_velocity(Tc))
+        # discretisation: n/2 rerun, Richardson for a 2nd-order scheme, |ΔI|/(2² − 1)
+        n2 = max(des.spec.n_characteristics // 2, 10)
+        d2 = fn(DesignSpec(gas, throat_radius=Rt, **{**spec_kw, "n_characteristics": n2}))
+        u_disc = abs(I0 - d2.performance(pc, Tc, pa, eta_chemical=eta,
+                                         delta_cf_friction=dcf)["Isp_vac_s"]) / 3.0
+        if perf["geometric_model"] == "moc_wall_integral":  # its own march, n 60 → 30
+            from rockmoc.performance.integrated import moc_thrust_efficiency
+
+            e60, e30 = (moc_thrust_efficiency(des.contour, gas, rc_over_rt=rc, n_chars=n)["eta"]
+                        for n in (60, 30))
+            u_disc = max(u_disc, I0 * abs(e60 - e30) / (3.0 * e60))
+        # chemistry: kinetic rates ×0.5…×2, or half the frozen–equilibrium span
+        if chemistry == "kinetic":
+            e_lo, e_hi = (float(kin(des, f).eta_kinetic) for f in (0.5, 2.0))
+            u_chem = I0 * abs(e_hi - e_lo) / (2.0 * eta)
+        elif propellants is not None:
+            other = VariableGammaGas(build_cea_table(
+                ox, fuel, float(of), pc, eps_max=max(400.0, 1.5 * eps_req),
+                mode="equilibrium" if chemistry == "frozen" else "frozen"))
+            eps = float((des.contour.r[-1] / Rt) ** 2)
+
+            def isp1d(gg):
+                return gg.thrust_coefficient(0.0, 0.0, area_ratio=eps) * gg.characteristic_velocity(Tc) / g0
+
+            u_chem = 0.5 * abs(isp1d(gas) - isp1d(other))
+        else:
+            u_chem = float("nan")  # constant-γ gas: no chemistry information
+        # friction: integral vs empirical BL model, at least 20 % of the loss (TN D-5377 θ scatter)
+        if friction:
+            d_emp = float(bl_of(des, "empirical").meta["delta_cf_uncorrected_vac"])
+            u_fric = max(abs(dcf - d_emp), 0.2 * abs(dcf)) * cstar / g0
+        else:
+            u_fric = float("nan")
+        parts = {"discretisation_s": u_disc, "chemistry_s": u_chem, "friction_s": u_fric}
+        out["isp_uncertainty"] = {**parts, "total_s": float(np.sqrt(np.nansum(
+            np.square(list(parts.values()))))), "Isp_vac_s": I0}
     if coolant:
         out["cooling"] = regen_march(x, r, heat["h"], heat["Taw"], q_rad=heat["q_rad"],
                                      **coolant)
