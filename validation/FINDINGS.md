@@ -72,8 +72,9 @@ Mesh independence (coarse / medium / fine, √2 per direction):
 ## Remaining fails (42) and known offsets
 
 - **MLN axis at n ≤ 40 (38 fails; includes frozen-gas M3 and the MLN mesh-convergence variants).**
-  - This is rockmoc's own discretization (first order in n). It passes at n = 80, and the CLI default is now 80.
-  - On the fine mesh the peak axis error grows (0.033 → 0.043) because CFD sharpens the kernel-end kink.
+  - **Correction (2026-11-26):** these were attributed to rockmoc's own discretization. That is not the main cause. Self-convergence (n = 640 reference) puts rockmoc's own axis error at n = 40 at 0.6 % (0.13 % after the cosine fan-ray clustering in `moc/kernel_mln.py`), against 3.3 % vs CFD. Regenerating the predictions with the fixed kernel leaves the CFD errors unchanged (M3: 0.0327 → 0.0327).
+  - The M3 peak error sits at x/R_t = 7.3, downstream of the kernel end (3.0), where rockmoc's flow is exactly uniform. The deviation is in the CFD flow over the meshed wall, not in the MOC net.
+  - Leading hypothesis (unverified): wall-slope jumps in the old n = 40 contour (−1.18° at x/R_t ≈ 2) launch waves that axisymmetric focusing amplifies on the axis. Their size tracks n, and the fine mesh sharpens them (0.033 → 0.043). The cosine-clustered contour removes that jump. Pending: CFD rerun on the new walls.
   - The gates are kept at n = 40 to document the trend.
 - **Rao control 80 % (2 fails):** field Mach rms 1.4 %, flow angle rms 0.9° (v1: 1.8 %, 1.1°). Isp +0.12 %. Most likely a weak internal shock that the MOC net does not carry.
 - **D-5377 cooled BL (2 fails):** CFD θ is 30–45 % below both the survey and rockmoc. rockmoc vs the survey is +5 to +25 %. This is a limit of the SST cooled-wall model in CFD, not a rockmoc defect.
