@@ -356,6 +356,86 @@ trunc = design_spike_truncated(spike, length_fraction=0.25)
 
 Runnable version: [`examples/aerospike.py`](https://github.com/shanthoshkv/rockmoc/blob/main/examples/aerospike.py).
 
+> **Experimental (unreleased):** the engine, advanced-nozzle, inlet and jet modules below are checked by unit tests and the correlation comparisons noted, but are not yet validated against CFD or measured data the way the nozzle designers are.
+
+### Whole thrust chamber + regen heat load
+
+```python
+from rockmoc import PerfectGas, design_engine
+
+e = design_engine(50e3, pc=5e6, Tc=3300.0, gas=PerfectGas(gamma=1.2, R=360.0),
+                  exit_mach=3.0, coolant_mdot=4.0, coolant_cp=2500.0)
+e["throat_radius"], e["chamber"], e["q_max_W_m2"], e["coolant_dT"][-1]
+# throat sized for 50 kN, chamber from L*, Bartz heat flux along the wall, coolant ΔT
+```
+
+### Optimiser and advanced nozzles
+
+```python
+from rockmoc import (PerfectGas, DesignSpec, design_rao, optimize_contour, design_dual_bell,
+                     design_expansion_deflection, design_linear_plug, scarf_nozzle)
+g = PerfectGas(gamma=1.2, R=360.0)
+
+# best truncated-ideal contour under a length (m) or wall-mass (kg) limit
+best = optimize_contour(g, 0.05, pc=5e6, Tc=3300.0, constraint="mass", limit=3.0)
+
+db = design_dual_bell(g, 0.05, base_mach=3.0, area_ratio=40.0, pc=7e6)
+db["pa_transition"], db["cf"](101325.0), db["cf"](0.0)       # mode switch, SL / vac Cf
+
+ed = design_expansion_deflection(g, throat_area=7.85e-3, deflector_radius=0.08, area_ratio=25.0)
+plug = design_linear_plug(g, area_ratio=10.0, throat_height=0.01)   # planar aerospike ramp
+s = scarf_nozzle(design_rao(DesignSpec(g, throat_radius=0.05, exit_mach=3.0)),
+                 scarf_deg=15.0, pc=5e6, Tc=3300.0)           # thrust, side force, vector angle
+```
+
+How they are computed:
+
+- **Optimiser:** truncated-ideal (`family="tic"`) or Rao control-surface (`family="rao_control"`, the variational optimum) walls. Thrust is integrated over the MOC exit characteristic minus boundary-layer friction. Mass uses hoop-stress wall thickness t = SF·p·r/σ. A grid search is followed by a Nelder–Mead refinement.
+- **Dual bell:** the extension is a true constant-pressure wall from an axisymmetric MOC with a centred lip fan (`rockmoc.moc.cp_boundary`, second-order converged). Cf in each mode comes from wall-pressure integration, and the mode switch from Schmucker (or another) separation criterion.
+- **Engine and cooling (`design_engine`):**
+  - Chamber volume solves V = L*·A<sub>t</sub> exactly, with the cone and arcs counted.
+  - Gas-side heat transfer uses Bartz or a boundary-layer-integral Stanton number.
+  - Optional gas radiation and soot resistance. Gas radiation uses a weighted-sum-of-gray-gases H₂O/CO₂ emissivity (Beer–Foster–Siddall / Taylor–Foster) over a 0.95·D beam length.
+  - The coolant march couples gas film, wall and finned channel (Sieder–Tate, Dittus–Boelter or Taylor), with a Colebrook pressure drop and CoolProp properties.
+  - Channel curvature is handled with the Niino [Re·(D<sub>h</sub>/2R<sub>c</sub>)²]<sup>±0.05</sup> factor.
+
+- **Lip-fan nozzles off design (linear plug, aerospike via `spike_off_design`, E-D):**
+  - When overexpanded, an MOC march of the lip fan and the free jet boundary at p<sub>a</sub> (`rockmoc.moc.plume`) captures the wall recompression.
+  - Truncated bases and the E-D wake use an open/closed-wake base-pressure model.
+  - The aerospike at p<sub>a</sub> = 3 p<sub>e</sub> gives Cf 1.409 against OpenFOAM 1.422, where the fixed-wall model gave 1.332.
+- **E-D wall:** the Lee/Angelino lip-fan mass balance, mirrored. Design-point Cf equals 1-D theory to 1e-4.
+- **Scarf:** an exact inviscid control volume while the scarf plane is a supersonic outflow surface. The code checks that and warns when it isn't.
+
+Limits:
+
+- Shocks are smeared into isentropic recompression.
+- The base-pressure constants `k_open` and `k_closed` default to 1. Calibrate them from test or CFD data; the truncated spike in T5 measured p<sub>b</sub>/p<sub>a</sub> = 1.21.
+- Only the aerospike has a CFD tier.
+
+### Mixed-compression inlet and jet shock cells
+
+```python
+from rockmoc import design_inlet, inlet_off_design, jet_estimates, jet_map
+
+inl = design_inlet(3.0, n_ext=2, axisym=True)     # Oswatitsch cone+ramp, shock-on-lip, reversed-MLN cowl
+inl.recovery, inl.recovery_mil, inl.self_starts   # vs MIL-E-5007; Kantrowitz start check
+inlet_off_design(inl, 2.5)                        # mass ratio, additive drag, started/unstart, buzz flag
+
+jet_estimates(NPR=5.5, Me=1.5)                    # Mj, Dj, Prandtl–Pack cell length, Crist Mach disk, RR/MR
+m = jet_map(5.5, 1.5)                             # axisymmetric Euler (MUSCL-HLL): M, p fields + cell_x, mach_disk_x
+```
+
+Inlet extras: turbulent BL (δ* opens the geometric throat), Korkegi / normal-shock separation flags,
+Waltrup–Billig shock-train length, porous bleed (`bleed={"porosity", "Q", "pr"}`), diffuser friction,
+`inlet_characteristic` (recovery vs mass-flow cane curve + buzz flag) and `inlet_map` (2-D Euler,
+staircase walls, back-pressure sweep → unstart/restart hysteresis). Jet extras: real exit profile,
+hot/foreign jet (`gamma_j`, `R_ratio`, `T0_ratio`), coflow `M_inf`, mixing-length shear layer with
+convective-Mach correction, nozzle-separation flag, `jet_grid_study` (Roache GCI). Shared solver:
+`rockmoc.euler` (MUSCL-HLLC, two-gas). OpenFOAM SST jets: `cfd_validation/t7.py`.
+
+Checks: cone shock vs NACA 1135, von Neumann angle vs Ben-Dor, cell length vs Prandtl–Pack (≈3 %),
+Mach disk vs Crist (2 %). Empirical knobs (bleed `Q`, buzz fraction) need calibration against data.
+
 ### Production pipeline (recommended)
 
 ```python
@@ -658,7 +738,7 @@ Import surface is re-exported from the top-level `rockmoc` package for the main 
 | Planar NASA | 2D, inviscid, isentropic, constant γ |
 | Axisym bells | Axisymmetric MOC; inviscid isentropic; γ from PerfectGas / frozen table / CEA |
 | Canceling wall | Classic MLN (θ,ν) schedule + streamline integration + isotropic ε match (engineering hybrid, not full inverse CFD) |
-| Aerospike | Lee/Vernacchia constant-γ isentropic annular model; needs ν_e &lt; π/2. Wall pressure is held at design, so overexpanded Cf is conservative (−6.8 % vs CFD at p<sub>a</sub> = 3 p<sub>e</sub>) |
+| Aerospike | Lee/Vernacchia constant-γ isentropic annular model; needs ν_e &lt; π/2. `design_spike` holds the design wall pressure, so its overexpanded Cf is conservative (−6.8 % vs CFD at p<sub>a</sub> = 3 p<sub>e</sub>). Use `spike_off_design` for an MOC free-boundary result (−0.9 %) |
 | BL module | Integral compressible estimate (not full Cohen–Reshotko ODE suite) |
 | Performance | Exit-station / 1-D edge models — validate with CFD before hardware |
 | Chemistry | Equilibrium and frozen-at-throat real-gas tables (RocketCEA); finite-rate kinetics and two-phase flow are not in the MOC path |
