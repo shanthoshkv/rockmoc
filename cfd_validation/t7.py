@@ -25,7 +25,10 @@ def t7_cases():
     from cfdval import Gas, from_design, sutherland_fit
 
     from rockmoc import DesignSpec, PerfectGas, design_mln
-    from rockmoc.inlet import _mu
+
+    def _mu(T):  # Sutherland, air
+        return 1.716e-5 * (T / 273.15) ** 1.5 * (273.15 + 110.4) / (T + 110.4)
+
 
     air = Gas(1.4, 287.05, sutherland=sutherland_fit(_mu, 200.0, 400.0))
     out = []

@@ -356,7 +356,7 @@ trunc = design_spike_truncated(spike, length_fraction=0.25)
 
 Runnable version: [`examples/aerospike.py`](https://github.com/shanthoshkv/rockmoc/blob/main/examples/aerospike.py).
 
-> **Experimental (unreleased):** the engine, advanced-nozzle, inlet and jet modules below are checked by unit tests and the correlation comparisons noted, but are not yet validated against CFD or measured data the way the nozzle designers are.
+> **Experimental (unreleased):** the engine, advanced-nozzle and jet modules below are checked by unit tests and the correlation comparisons noted, but are not yet validated against CFD or measured data the way the nozzle designers are.
 
 ### Whole thrust chamber + regen heat load
 
@@ -412,23 +412,16 @@ Limits:
 - The base-pressure constants `k_open` and `k_closed` default to 1. Calibrate them from test or CFD data; the truncated spike in T5 measured p<sub>b</sub>/p<sub>a</sub> = 1.21.
 - Only the aerospike has a CFD tier.
 
-### Mixed-compression inlet and jet shock cells
+### Jet shock cells
 
 ```python
-from rockmoc import design_inlet, inlet_off_design, jet_estimates, jet_map
-
-inl = design_inlet(3.0, n_ext=2, axisym=True)     # Oswatitsch cone+ramp, shock-on-lip, reversed-MLN cowl
-inl.recovery, inl.recovery_mil, inl.self_starts   # vs MIL-E-5007; Kantrowitz start check
-inlet_off_design(inl, 2.5)                        # mass ratio, additive drag, started/unstart, buzz flag
+from rockmoc import jet_estimates, jet_map
 
 jet_estimates(NPR=5.5, Me=1.5)                    # Mj, Dj, Prandtl–Pack cell length, Crist Mach disk, RR/MR
 m = jet_map(5.5, 1.5)                             # axisymmetric Euler (MUSCL-HLL): M, p fields + cell_x, mach_disk_x
 ```
 
-Inlet extras: turbulent BL (δ* opens the geometric throat), Korkegi / normal-shock separation flags,
-Waltrup–Billig shock-train length, porous bleed (`bleed={"porosity", "Q", "pr"}`), diffuser friction,
-`inlet_characteristic` (recovery vs mass-flow cane curve + buzz flag) and `inlet_map` (2-D Euler,
-staircase walls, back-pressure sweep → unstart/restart hysteresis). Jet extras: real exit profile,
+Jet extras: real exit profile,
 hot/foreign jet (`gamma_j`, `R_ratio`, `T0_ratio`), coflow `M_inf`, mixing-length shear layer with
 convective-Mach correction, nozzle-separation flag, `jet_grid_study` (Roache GCI). Shared solver:
 `rockmoc.euler` (MUSCL-HLLC, two-gas). OpenFOAM SST jets: `cfd_validation/t7.py`.

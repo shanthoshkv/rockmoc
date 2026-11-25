@@ -1,6 +1,6 @@
 # rockmoc deep multi-regime validation (10+ cited sources)
 
-**Generated (UTC):** 2026-11-25T20:51:26.337282+00:00
+**Generated (UTC):** 2026-11-25T21:01:13.956667+00:00
 
 ## Summary
 

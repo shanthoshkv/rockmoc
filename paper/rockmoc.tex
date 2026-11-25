@@ -57,7 +57,7 @@ vacuum specific impulse lies within $\pm0.25\,\%$ of the CFD in 36 of 37 compara
 difference $+0.39\,\%$), and 291 of 333 gated checks pass. We report the remaining 42 failures and
 their causes, including first-order convergence of the characteristic net, a $6.8\,\%$ error in the
 earlier fixed-wall aerospike off-design model, and a CFD-side boundary-layer limit. The package
-also contains newer extensions (oblique and conical shocks, mixed-compression inlets, shock-cell
+also contains newer extensions (oblique and conical shocks, shock-cell
 jet maps) whose validation is much thinner and is presented as such. The test suite has 176
 passing tests. The code is MIT licensed.
 \end{abstract}
@@ -108,7 +108,7 @@ The contributions are:
   mesh-independence study, and a full account of the failures (\cref{sec:cfd});
 \item an aerospike off-design model that marches the lip fan and free jet boundary by MOC, which
   removes a $6.8\,\%$ thrust error of a fixed-wall model (\cref{sec:cfd,sec:ext});
-\item extensions for shocks, mixed-compression inlets and imperfectly expanded jets, with explicit
+\item extensions for shocks and imperfectly expanded jets, with explicit
   statements of what has and has not been validated (\cref{sec:ext}).
 \end{enumerate}
 
@@ -318,7 +318,7 @@ Throat & Sauer, Hall, Kliegel--Levine, Euler throat solver & Cuffel, TN D-5377, 
 Boundary layer & momentum integral, wall offset $\delta^*$, exit-CV loss & TN D-5377, CFD \\
 Separation & Summerfield, Schmucker, Kalt--Badal recovery & CFD (3 cases) \\
 Off-design / spike & lip-fan + free-boundary MOC & CFD (4 cases) \\
-Shocks, inlets, jets & Taylor--Maccoll cone, mixed-compression inlet, MUSCL--HLLC jet map & Lower maturity (\cref{sec:ext}) \\
+Shocks, jets & Taylor--Maccoll cone, MUSCL--HLLC jet map & Lower maturity (\cref{sec:ext}) \\
 Engine sizing & chamber contour, Bartz and BL heat flux, regenerative-cooling march; dual-bell, E-D, linear plug, scarf, optimiser & Unit tests only; not discussed further \\
 I/O & CSV, JSON, DXF, NumPy, OpenFOAM \code{blockMeshDict}; TOML specification; CLI & Tests \\
 \bottomrule
@@ -728,7 +728,7 @@ Equilibrium contour in frozen CFD & -- & CFD $\Isp$ is $3.9\,\%$ below rockmoc: 
 \end{enumerate}
 
 \FloatBarrier
-\section{Extensions: shocks, inlets and jets}\label{sec:ext}
+\section{Extensions: shocks and jets}\label{sec:ext}
 
 The modules in this section are newer than the nozzle core. They are covered by closed-form checks
 and a handful of reference points, but not by a CFD campaign like \cref{sec:cfd}. We include them
@@ -796,70 +796,6 @@ Left: lengths of the first three shock cells for NPR 5.5, $M_e=1.5$, inviscid an
 \label{fig:jet}
 \end{figure}
 
-\subsection{Mixed-compression inlets}
-\code{design\_inlet} designs a supersonic inlet for freestream Mach number $M_0$. The external compression
-uses $n_{\mathrm{ext}}$ oblique shocks of equal normal Mach number (the Oswatitsch optimum \citep{oswatitsch1947})
-focused on the cowl lip, the first being a Taylor--Maccoll cone for an axisymmetric inlet.
-Internal compression is isentropic from $M_{\mathrm{entry}}$ to $M_{\mathrm{throat}}$ along a planar MLN run backwards,
-followed by a terminal normal shock at the throat and a straight subsonic diffuser. Self-starting
-is judged by the Kantrowitz limit \citep{kantrowitz1945},
-$A_t/A_i\ge(A^*/A)(M_i)\,p_{01}/p_{02}(M_i)$; by default $M_{\mathrm{entry}}$ is the highest
-value that still starts with fixed geometry. Turbulent boundary layers on the ramp and cowl are marched with the
-integral method of \cref{sec:bl}; their displacement thickness is added to the internal duct. Incipient separation under shock
-interaction is flagged with Korkegi's criterion \citep{korkegi1975}, $p_2/p_1>1+0.3M^2$ for $M<4.5$, and the
-shock-train length follows Waltrup and Billig \citep{waltrup1973},
-\begin{equation}
-\frac{s\,(M^2-1)\,Re_\theta^{1/4}}{\sqrt{D\,\theta_{\mathrm{bl}}}}=50\left(\frac{p_2}{p_1}-1\right)+170\left(\frac{p_2}{p_1}-1\right)^2.
-\end{equation}
-
-\Cref{tab:inlet} and \cref{fig:inlet} show a design at $M_0=3$, $\gamma=1.4$, two external shocks, $M_{\mathrm{throat}}=1.3$
-and the default capture height $h_c=\SI{0.1}{m}$ at $p_\infty=\SI{20}{kPa}$, $T_\infty=\SI{217}{K}$. The
-total-pressure recovery is $0.771$ (planar) and $0.798$ (axisymmetric). The MIL-E-5007 reference curve,
-$\eta=1-0.075(M-1)^{1.35}$, gives $0.809$ at $M_0=3$, so the planar inlet is $4.6\,\%$ and the axisymmetric inlet
-$1.4\,\%$ below it. This reference is a statistical envelope of real inlets, not a physical bound; the comparison says only that the
-design is of plausible quality. At the throat the displacement thickness is about $0.009h_c$ on the ramp and $0.0038h_c$ on the cowl
-($Re_\theta\approx 1.6\times10^4$, $c_f\approx0.002$). Korkegi's criterion flags the second ramp shock
-(Mach 2.24, $p_2/p_1=2.87$) and the terminal shock ($M=1.3$, $p_2/p_1=1.81$) as separating, and the Waltrup--Billig shock-train
-length (\SI{0.10}{m}) exceeds the throat length (\SI{0.064}{m}), so the terminal shock does not fit in the throat of
-the planar design. For the axisymmetric version the shock-train length is \SI{0.071}{m} against a throat length of \SI{0.032}{m}.
-
-\begin{table}[tb]
-\centering
-\caption{Design-point results of \code{design\_inlet} for $M_0=3$, $\gamma=1.4$, two external shocks,
-$M_{\mathrm{throat}}=1.3$. Planar and axisymmetric (cone first) inlets.}
-\label{tab:inlet}
-\small
-\begin{tabular}{@{}lSS@{}}
-\toprule
-Quantity & {planar} & {axisymmetric} \\
-\midrule
-Entry Mach number $M_{\mathrm{entry}}$ & 1.474 & 1.474 \\
-Contraction $A_i/A_t$ & 1.087 & 1.087 \\
-Total-pressure recovery & 0.771 & 0.798 \\
-MIL-E-5007 reference, $1-0.075(M_0-1)^{1.35}$ & 0.809 & 0.809 \\
-Throat $\delta^*/h_c$, ramp / cowl & {0.0090 / 0.0038} & {0.0081 / 0.0023} \\
-$Re_\theta$ at throat & {$1.6\times10^4$} & {$1.5\times10^4$} \\
-Shock-train length [m] & 0.104 & 0.071 \\
-Throat length [m] & 0.064 & 0.032 \\
-Separating shocks (Korkegi) & {ramp 2, terminal} & {ramp 2, terminal} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{figure}[tb]
-\centering
-\includegraphics[width=\textwidth]{figures/fig_inlet.pdf}
-\caption{Left: planar mixed-compression inlet at $M_0=3$ from \code{design\_inlet} (ramp and cowl walls, cowl lip, oblique
-shocks focused on the lip). Right: total-pressure recovery of designs at $M_0=1.6$--4.5 against the MIL-E-5007 curve.}
-\label{fig:inlet}
-\end{figure}
-
-Off-design operation can be mapped by sweeping the engine-face Mach number (\code{inlet\_\allowbreak characteristic}, the ``cane
-curve'') or by running the Euler solver with staircase walls at each back pressure (\code{inlet\_map}). The
-latter is qualitative at present: staircase walls are first order and make the shock positions
-dependent on the grid. We have not computed hysteresis, and have no CFD or experimental validation of the inlet
-map or of the shock-train model on this geometry.
-
 \subsection{Other modules}
 The package also contains thrust-chamber sizing and a coupled regenerative-cooling march (Bartz heat flux, gas radiation,
 finned channel conduction, coolant correlations), and advanced concepts (dual-bell, expansion-deflection, linear plug, scarf nozzle, and
@@ -882,12 +818,9 @@ here.
 \item \textbf{Aerospike.} Truncated-spike base pressure is assumed equal to ambient, while CFD shows $1.21p_a$ at
   design NPR, and the lip-fan model cannot represent shocks; a finer CFD mesh is needed to separate base-pressure and
   wall-Mach effects. No open tabulated annular-plug experiment was found for validation.
-\item \textbf{Extensions (\cref{sec:ext}).} Jet runs are not residual-converged and use a thin-shear-layer model; the inlet map
-  uses staircase walls and no hysteresis result exists. The axisymmetric inlet treats the annulus after the cone as a
-  2-D channel and ignores shock--shock intersections ahead of the lip. Bleed enters only through a porous-wall flow-coefficient
-  knob.
+\item \textbf{Extensions (\cref{sec:ext}).} Jet runs are not residual-converged and use a thin-shear-layer model.
 \item \textbf{Future work.} A blind CFD test set; experimental thrust and wall-pressure data for bells and aerospikes;
-  second-order MOC unit processes at the kernel; a cut-cell Euler solver; hysteresis and unstart of the inlet; comparison with
+  second-order MOC unit processes at the kernel; a cut-cell Euler solver; comparison with
   jet-pressure measurements \citep{norum1982}.
 \end{itemize}
 
@@ -899,7 +832,7 @@ is within $\pm0.25\,\%$ of an OpenFOAM solution in 36 of 37 comparable nozzles, 
 $0.06\,\%$ (inviscid), and 291 of 333 gated CFD checks pass; we report all 42 failures, 38 of which are first-order axis
 discretisation at low characteristic count. The comparison also found and removed a double-counted divergence loss, a wrong Rao
 angle correlation, a non-physical planar wall and an unsuitable throat series, and showed that a fixed-wall aerospike model
-misses $6.8\,\%$ of overexpanded thrust. The shock, inlet and jet extensions work as engineering estimators and reproduce
+misses $6.8\,\%$ of overexpanded thrust. The shock and jet extensions work as engineering estimators and reproduce
 a few reference values, but have no CFD or experimental validation yet and should be used accordingly. The package is released under
 the MIT licence with a test suite of 176 passing tests (\cref{tab:tests}).
 
@@ -921,7 +854,7 @@ Planar, aerospike, throat & 11 & TM-X-1502 planar MLN, Lee/Vernacchia spike, Eul
 Separation & 8 & criteria, recovery $\Cf$ \\
 Student tools, sweeps & 17 & unit-aware reports, parametric sweeps \\
 Validation suites & 5 & deep, experimental, report writer \\
-Extensions & 18 & inlet, jet and shocks (6), engine (4), advanced concepts (8) \\
+Extensions & 18 & jet and shocks (3), engine (4), advanced concepts (8) \\
 \midrule
 Total (collected) & 176 & \\
 \bottomrule

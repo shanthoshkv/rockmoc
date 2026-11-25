@@ -1,4 +1,4 @@
-"""2-D planar / axisymmetric compressible solver for jets and inlets.
+"""2-D planar / axisymmetric compressible solver for jets.
 
 Finite volume on a uniform grid: MUSCL-minmod on primitives, HLLC flux (Toro), SSP-RK2.
 Two calorically perfect gases mixed by a passive jet-fraction scalar Y (hot/foreign jets).

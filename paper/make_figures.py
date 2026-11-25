@@ -159,7 +159,7 @@ def fig_convergence():
     save(fig, "fig_convergence.pdf")
 
 
-# ----------------------------------------------------------------------------- shocks / jets / inlets
+# ----------------------------------------------------------------------------- shocks / jets
 def fig_cone_shock():
     from rockmoc.shocks import cone_shock, oblique_shock
     fig, ax = plt.subplots(figsize=(3.4, 3.0))
@@ -215,42 +215,6 @@ def fig_jet():
     save(fig, "fig_jet.pdf")
 
 
-def fig_inlet():
-    from rockmoc.inlet import design_inlet, mil_e_5007
-    fig, (a, b) = plt.subplots(1, 2, figsize=(W, 2.6), gridspec_kw=dict(width_ratios=[1.5, 1]))
-    r = design_inlet(3.0, n_ext=2)
-    lo, cw, lip, cor = r.lower, r.cowl, r.lip, r.corners
-    a.plot(lo[:, 0], lo[:, 1], "k", lw=1.6)
-    a.plot(cw[:, 0], cw[:, 1], "k", lw=1.6)
-    for p in cor:
-        a.plot([p[0], lip[0]], [p[1], lip[1]], "-", color=C["verm"], lw=1)
-    a.plot(*lip, "o", color=C["blue"], ms=4)
-    a.annotate("cowl lip", lip, (lip[0] - 1.5, lip[1] + 0.6), fontsize=7,
-               arrowprops=dict(arrowstyle="-", lw=0.5))
-    a.annotate("oblique shocks", (0.9, 0.6), (1.6, 0.25), fontsize=7, color=C["verm"],
-               arrowprops=dict(arrowstyle="-", lw=0.5, color=C["verm"]))
-    a.text(3.2, 2.9, "cowl", fontsize=7, rotation=38)
-    a.text(3.9, 1.8, "ramp / centrebody", fontsize=7, rotation=38)
-    a.set_xlabel(r"$x/h_c$")
-    a.set_ylabel(r"$y/h_c$")
-    a.set_aspect("equal")
-    a.set_title(r"$M_0=3$, two ramps (planar)", fontsize=8)
-    M0 = np.linspace(1.6, 4.5, 15)
-    rp, ra = [], []
-    for m in M0:
-        rp.append(design_inlet(float(m), n_ext=2).recovery)
-        ra.append(design_inlet(float(m), n_ext=2, axisym=True).recovery)
-    b.plot(M0, [mil_e_5007(m) for m in M0], "k--", label="MIL-E-5007")
-    b.plot(M0, rp, "-o", ms=3, color=C["blue"], label="planar")
-    b.plot(M0, ra, "-s", ms=3, color=C["verm"], label="axisymmetric")
-    b.set_xlabel(r"$M_0$")
-    b.set_ylabel("total-pressure recovery")
-    b.legend(fontsize=7)
-    fig.tight_layout()
-    save(fig, "fig_inlet.pdf")
-
-
-# ----------------------------------------------------------------------------- copy existing CFD figures
 def copy_cfd():
     cf = REPO / "cfd_validation/results/figures"
     for n in ["t1_mln_M3", "t1_rao_80", "t2_cuffel", "t4_prod_bl", "t4_sep_rao80_pc1_yp4"]:
@@ -266,4 +230,3 @@ if __name__ == "__main__":
     fig_convergence()
     fig_cone_shock()
     fig_jet()
-    fig_inlet()

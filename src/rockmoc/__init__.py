@@ -156,13 +156,9 @@ _LAZY: dict[str, str] = {
     "design_linear_plug": "rockmoc.advanced",
     "scarf_nozzle": "rockmoc.advanced",
     "spike_off_design": "rockmoc.advanced",
-    "design_inlet": "rockmoc.inlet",
-    "inlet_off_design": "rockmoc.inlet",
     "jet_estimates": "rockmoc.jet",
     "jet_map": "rockmoc.jet",
     "jet_grid_study": "rockmoc.jet",
-    "inlet_characteristic": "rockmoc.inlet",
-    "inlet_map": "rockmoc.inlet",
 }
 
 __all__ = [
@@ -173,13 +169,9 @@ __all__ = [
     "design_linear_plug",
     "scarf_nozzle",
     "spike_off_design",
-    "design_inlet",
-    "inlet_off_design",
     "jet_estimates",
     "jet_map",
     "jet_grid_study",
-    "inlet_characteristic",
-    "inlet_map",
     "design_engine",
     "bartz_heat_flux",
     "Contour",
