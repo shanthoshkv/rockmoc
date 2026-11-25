@@ -69,6 +69,7 @@ class BLCorrectionResult:
     tau_w: NDArray[np.floating] | None = None  # Pa
     H: NDArray[np.floating] | None = None  # δ*/θ
     phi: NDArray[np.floating] | None = None  # energy thickness m (two-layer path)
+    stanton: NDArray[np.floating] | None = None  # St(Re_φ) of the energy integral (two-layer path)
     K_accel: NDArray[np.floating] | None = None  # acceleration parameter
     laminar_weight: NDArray[np.floating] | None = None  # 0 turbulent … 1 relaminarized
 
@@ -349,6 +350,10 @@ def correct_wall_bl(
 
     delta_star = H * theta
     cf = cf_of(theta, rho_e, U_e, rho_ref, mu_ref, w_lam)
+    stanton = None
+    if phi is not None:  # same St(Re_φ) the energy integral marched with
+        c2 = 0.5 * cf_of(phi, rho_e, U_e, rho_ref, mu_ref, w_lam)
+        stanton = c2 / np.maximum(1.0 - 5.0 * np.sqrt(c2) * crocco_pr, 0.2)
     tau_w = 0.5 * cf * rho_e * U_e**2
 
     if contour.theta is not None:
@@ -423,6 +428,7 @@ def correct_wall_bl(
         tau_w=tau_w,
         H=H,
         phi=phi,
+        stanton=stanton,
         K_accel=K,
         laminar_weight=w_lam,
         meta={

@@ -101,16 +101,23 @@ def heat_flux(x, r, Rt, gas, pc, Tc, Tw=800.0, *, rc_mean: float = 1.0,
               method: str = "bartz", cp: float | None = None,
               mu: float | None = None, Pr: float | None = None,
               emissivity: float = 0.0, x_h2o: float = 0.0, x_co2: float = 0.0,
-              wall_emissivity: float = 0.8, soot_resistance: float = 0.0) -> dict[str, Any]:
+              wall_emissivity: float = 0.8, soot_resistance: float = 0.0,
+              theta0: float | None = None, phi0: float | None = None,
+              viscosity=None) -> dict[str, Any]:
     """Gas-side heat flux along a wall from injector to exit (throat at min r).
 
     Radiation: q_rad = (ε_w+1)/2·ε_g·σ(T_g⁴ − T_w⁴) at static T_g; ε_g = ``emissivity``
     or, given mole fractions ``x_h2o``/``x_co2``, :func:`wsgg_emissivity` with the
     mean beam length of a long cylinder, L = 0.95·D. ``rc_mean`` = mean throat radius
-    of curvature / R_t. ``method="integral"`` uses the
-    compressible boundary-layer skin friction along the whole wall:
-    h = (c_f/2)·Pr^-2/3·c_p·ρu, ρu = p_c/c*·(R_t/r)². ``cp, mu, Pr`` override the
-    Bartz transport (e.g. RocketCEA ``get_Chamber_Transport``).
+    of curvature / R_t. ``cp, mu, Pr`` override the Bartz transport (e.g. RocketCEA
+    ``get_Chamber_Transport``).
+
+    ``method="integral"``: compressible momentum + energy integral equations along the
+    whole wall (Bartz 1965, :func:`correct_wall_bl`); h = St(Re_φ)·c_p·ρu with the
+    energy thickness φ marched from the injector (``theta0``/``phi0`` = entrance
+    state; default flat plate). In accelerating flow φ ≫ θ, which a Reynolds analogy
+    on c_f misses. Falls back to h = (c_f/2)·Pr^-2/3·c_p·ρu if T_w is not below T0.
+    TN D-6594 (30°–15° cone, air): see ``rockmoc.validate.experimental``.
     """
     g, R = gas.gamma, gas.R
     x, r = np.asarray(x, float), np.asarray(r, float)
@@ -133,8 +140,10 @@ def heat_flux(x, r, Rt, gas, pc, Tc, Tw=800.0, *, rc_mean: float = 1.0,
         from rockmoc.geometry.contour import Contour
 
         bl = correct_wall_bl(Contour(x, r), gas, throat_radius=Rt, pc=pc, Tc=Tc,
-                             wall_temperature=np.array(Tw), prandtl=Pr)
-        h = np.asarray(bl.cf) / 2 * Pr ** (-2 / 3) * cp * pc / cstar * (Rt / r) ** 2
+                             wall_temperature=np.array(Tw), prandtl=Pr, theta0=theta0,
+                             phi0=phi0, viscosity=viscosity)
+        St = bl.stanton if bl.stanton is not None else np.asarray(bl.cf) / 2 * Pr ** (-2 / 3)
+        h = St * cp * pc / cstar * (Rt / r) ** 2
     Taw = Tc * (1 + Pr ** (1 / 3) * (k - 1)) / k
     q = (Taw - Tw) / (1 / h + soot_resistance)
     Tg = Tc / k
@@ -256,7 +265,7 @@ def _kinetic_reactants(ox: str, fuel: str, of: float) -> tuple[str, str]:
 
 
 def design_engine(thrust, pc, Tc=None, gas=None, *, kind="rao", pa=0.0, Tw=800.0, L_star=1.0,
-                  contraction=None, heat_method="bartz", coolant: dict | None = None,
+                  contraction=None, heat_method="integral", coolant: dict | None = None,
                   coolant_mdot=None, coolant_cp=None, propellants: tuple | None = None,
                   chemistry: str = "frozen", kinetic: dict | None = None,
                   **spec_kw) -> dict[str, Any]:

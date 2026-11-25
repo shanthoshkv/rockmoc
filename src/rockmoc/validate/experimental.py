@@ -9,6 +9,8 @@ Sources
 -------
 TN-D-5377  Boldman, Schmidt & Ehlers, NASA TN D-5377 (1969): turbulent BL
            surveys in a 30°–15° water-cooled conical nozzle, air, M 2.1–4.4.
+TN-D-6594  Boldman & Graham, NASA TN D-6594 (1972): measured wall heat-transfer
+           coefficients (Table V) and wall temperatures (Table VI), same nozzle.
 CUFFEL69   Cuffel, Back & Massier, AIAA J. 7(7) (1969): transonic flow,
            45°–15° cone, Rc/Rt = 0.625.
 TM-107285  Arrington, Reed & Rivera, NASA TM-107285 (1996): wall points of a
@@ -148,6 +150,53 @@ def _boundary_layer() -> list[Check]:
                              "TN-D-5377 Tables II–VII", informational=tiny,
                              note=("δ* ≈ 0 (thick cold thermal layer), relative error not meaningful; "
                                    if tiny else "") + f"band {min(s1, s2)}–{max(s1, s2)}"))
+    return out
+
+
+# --- NASA TN D-6594: wall heat transfer, same 30°–15° nozzle, adiabatic inlet 2 ----------
+# Table V(a-1) h_i [g/(cm² s)] and Table VI(a-1) T_w [K], smooth wall, T0 = 539 K, stations
+# 2–20 (Table II x [cm]). Table VI prints station 18 at x = 18.889: Tables II/V give 13.889.
+_D6594_X = [-11.468, -8.928, -6.380, -5.481, -4.602, -3.708, -2.819, -1.557, -.455, 0.0, .330, .648,
+            .996, 1.610, 3.101, 6.949, 13.889, 20.831, 28.021]
+_D6594 = {  # P0 [N/cm²]: (h_i, T_w)
+    206.8: ([.0717, .0823, .1294, .1455, .1638, .1891, .2390, .3122, .3382, .3347, .2587, .2383, .2229,
+             .2299, .1955, .0970, .0412, .0214, .0174],
+            [406.6, 415.7, 446.6, 449.4, 448.1, 454.8, 463.9, 479.5, 481.0, 478.8, 468.9, 459.8, 451.7,
+             452.5, 444.2, 411.0, 365.8, 330.0, 321.6]),
+    110.3: ([.0463, .0422, .0543, .0717, .0886, .1097, .1420, .1969, .2172, .2039, .1765, .1631, .1610,
+             .1455, .1125, .0539, .0238, .0120, .0139],
+            [379.1, 374.6, 393.9, 403.0, 412.1, 422.7, 434.8, 454.3, 457.2, 454.6, 445.0, 437.4, 432.0,
+             427.5, 416.6, 380.7, 338.8, 311.9, 311.7]),
+}
+
+
+def _heat_transfer() -> list[Check]:
+    """Wall h vs TN D-6594: energy-integral St(Re_φ) (gated) and closed-form Bartz (info)."""
+    from rockmoc.analysis.boundary_layer import two_layer_thicknesses
+    from rockmoc.engine import heat_flux
+
+    c, Rt = _d5377_contour()
+    T0, cp, x = 539.0, 3.5 * AIR.R, np.array(_D6594_X) / 100.0
+    th0, d0, D0 = _D5377["inlet"]["adiabatic"]
+    out = []
+    for p0, (hi, tw) in _D6594.items():
+        Tw = np.interp(c.x, x, tw)
+        ph0 = th0 * two_layer_thicknesses(float(c.M[0]), Tw[0] / T0, D0 / d0, 1.4)[1]
+        hm = 10.0 * np.array(hi)  # kg/(m² s)
+        case = f"TN D-6594 30°–15°, adiabatic inlet, P0 {p0} N/cm²"
+        for m, kw in (("integral", {"theta0": th0, "phi0": ph0, "viscosity": _sutherland_air}), ("bartz", {})):
+            h = heat_flux(c.x, c.r, Rt, AIR, p0 * 1e4, T0, Tw, method=m, cp=cp, Pr=0.71,
+                          mu=float(_sutherland_air(T0)), rc_mean=2.01, **kw)
+            hp = np.interp(x, c.x, h["h"]) / cp
+            info = m == "bartz"
+            nz = "heat transfer (Bartz)" if info else "heat transfer (integral)"
+            out.append(Check(nz, case, "throat h_i [kg/m²s]", hm[9], hp[9], 0.20, "TN-D-6594 Table V",
+                             informational=info, note="Bartz closed form overpredicts the throat" if info else ""))
+            rms = float(np.sqrt(np.mean(np.log(hp / hm) ** 2)))
+            k = int(np.argmax(np.abs(np.log(hp / hm))))
+            out.append(Check(nz, case, "rms log error h_i, 19 stations", 0.0, rms, 0.25, "TN-D-6594 Table V",
+                             rel=False, informational=info,
+                             note=f"worst {hp[k] / hm[k]:.2f}× at x/d*={x[k] / (2 * Rt):.2f}"))
     return out
 
 
@@ -414,7 +463,8 @@ def run_experimental_validation() -> list[Check]:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", MOCFallbackWarning)
         return [*_boundary_layer(), *_throat(), *_cone(), *_rao(), *_aerospike(), *_mln_invariants(),
-                *_separation(), *_internal_shock(), *_kinetics(), *_two_phase(), *_euler_throat()]
+                *_separation(), *_internal_shock(), *_kinetics(), *_two_phase(), *_euler_throat(),
+                *_heat_transfer()]
 
 
 def experimental_report_markdown(rows: list[Check]) -> str:
