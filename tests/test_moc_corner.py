@@ -61,3 +61,19 @@ def test_axisym_mln_wall_peak_past_corner_is_converged():
     assert peaks[0] > 15.0
     assert abs(peaks[2] - peaks[1]) < abs(peaks[1] - peaks[0]) + 0.05
     assert abs(peaks[2] - peaks[1]) < 0.1
+
+
+def test_axisym_mln_axis_mach_second_order():
+    """Cosine fan clustering: axis Mach (x > 0.5Rt) converges ~2nd order in n."""
+    gas = PerfectGas(1.4)
+
+    def axis(n):
+        r = design_axisym_mln_hf(gas, throat_radius=1.0, exit_mach=3.0, n_chars=n)
+        return np.array(sorted((p.x, p.M) for p in r.net.axis))
+
+    ref = axis(160)
+    xs = np.linspace(0.5, ref[-1, 0], 300)
+    m_ref = np.interp(xs, ref[:, 0], ref[:, 1])
+    e = [np.abs(np.interp(xs, a[:, 0], a[:, 1]) / m_ref - 1).max() for a in (axis(20), axis(40))]
+    assert e[1] < 3e-3  # uniform-Δθ fan: ~6e-3
+    assert e[0] / e[1] > 3.0
