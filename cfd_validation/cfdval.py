@@ -875,7 +875,7 @@ def status():
     import remote_run as rr
 
     rr.scp(str(HERE / "remote" / "status.sh"), f"{rr.HOST}:{rr.XFER_WIN}/status.sh")
-    print(rr.wsl(f"cp {rr.XFER_WSL}/status.sh {REMOTE}/ && bash {REMOTE}/status.sh"))
+    print(rr.wsl(f"tr -d '\\r' < {rr.XFER_WSL}/status.sh > {REMOTE}/status.sh && bash {REMOTE}/status.sh"))
 
 
 def pull():
