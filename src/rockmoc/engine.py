@@ -247,21 +247,25 @@ def regen_march(x, r, h_g, Taw, *, mdot: float, T_in: float, p_in: float, n_chan
 
 
 # ----------------------------------------------------------------------------- engine
-# Cantera mechanisms for chemistry="kinetic": fuel tag → (mechanism, species, molar mass)
-_KINETIC_FUELS = {"H2": ("h2o2.yaml", "H2", 2.016), "CH4": ("gri30.yaml", "CH4", 16.043)}
+# Cantera mechanisms for chemistry="kinetic": fuel tag → (mechanism, fuel species, molar mass, O2 name).
+# RP-1 → n-dodecane surrogate (Wang/Reitz skeletal, 100 species, shipped with Cantera): the
+# recombination chemistry that sets η_kin is H/O/C1 kinetics, which the skeleton carries in full.
+_KINETIC_FUELS = {"H2": ("h2o2.yaml", "H2", 2.016, "O2"), "CH4": ("gri30.yaml", "CH4", 16.043, "O2"),
+                  "RP1": ("nDodecane_Reitz.yaml", "c12h26", 170.34, "o2")}
 
 
 def _kinetic_reactants(ox: str, fuel: str, of: float) -> tuple[str, str]:
-    """(mechanism, Cantera reactant string) for an O2 / H2 or CH4 pair at mass O/F ``of``."""
+    """(mechanism, Cantera reactant string) for O2 with H2, CH4 or RP-1 at mass O/F ``of``."""
     f = fuel.upper().replace("-", "")
-    tag = "H2" if "H2" in f else "CH4" if ("CH4" in f or "METHANE" in f) else None
+    tag = ("H2" if "H2" in f else "CH4" if ("CH4" in f or "METHANE" in f)
+           else "RP1" if ("RP1" in f or "KEROSENE" in f or "JET" in f) else None)
     if tag is None or "O" not in ox.upper() or "N2O4" in ox.upper():
         raise ValueError(f"chemistry='kinetic' has no built-in mechanism for {ox}/{fuel}; pass "
-                         "kinetic={'mechanism': ..., 'reactants': ...} (O2/H2 and O2/CH4 built in)")
-    mech, sp, W = _KINETIC_FUELS[tag]
+                         "kinetic={'mechanism': ..., 'reactants': ...} (O2 with H2, CH4, RP-1 built in)")
+    mech, sp, W, o2 = _KINETIC_FUELS[tag]
     # ponytail: reactants at 300 K (no cryogenic enthalpy); η_kin is a ratio, so the
     # ~1 % Tc offset largely cancels. Absolute Isp still comes from the CEA table.
-    return mech, f"{sp}:{1.0 / W:.6g}, O2:{of / 31.998:.6g}"
+    return mech, f"{sp}:{1.0 / W:.6g}, {o2}:{of / 31.998:.6g}"
 
 
 def design_engine(thrust, pc, Tc=None, gas=None, *, kind="rao", pa=0.0, Tw=800.0, L_star=1.0,
@@ -283,7 +287,8 @@ def design_engine(thrust, pc, Tc=None, gas=None, *, kind="rao", pa=0.0, Tw=800.0
     * ``"equilibrium"`` shifting equilibrium (upper bound)
     * ``"kinetic"``     shifting-equilibrium table × η_kin from a Cantera finite-rate
       march along the final wall (:func:`rockmoc.thermo.kinetics.kinetic_nozzle`);
-      O2/H2 and O2/CH4 built in, others via ``kinetic={"mechanism", "reactants"}``.
+      O2 with H2, CH4 and RP-1 (n-dodecane surrogate, ~3 min) built in, others via
+      ``kinetic={"mechanism", "reactants"}``.
       The throat is re-sized once with η_kin.
 
     ``friction``: wall friction / displacement loss of the wall as designed, from the

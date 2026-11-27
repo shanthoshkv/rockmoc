@@ -70,6 +70,17 @@ def test_engine_real_gas_chemistry_brackets():
     assert k["performance"]["thrust_vac_N"] == pytest.approx(20e3, rel=2e-3)  # re-sized throat
 
 
+@pytest.mark.slow
+def test_engine_rp1_kinetic_surrogate():
+    """LOX/RP-1 kinetic via the n-dodecane surrogate: bracketed, closer to equilibrium when large."""
+    pytest.importorskip("rocketcea")
+    pytest.importorskip("cantera")
+    kw = dict(pa=0.0, area_ratio=25.0, propellants=("LOX", "RP1", 2.6), friction=False, chemistry="kinetic")
+    big, small = design_engine(50e3, 7e6, **kw), design_engine(2e3, 1e6, **kw)
+    assert 0.98 < big["chemistry"]["eta_kinetic"] < 1.0
+    assert 0.9 < small["chemistry"]["eta_kinetic"] < big["chemistry"]["eta_kinetic"]
+
+
 def test_engine_friction_and_uncertainty_budget():
     """Friction loss lowers Isp but the re-sized throat holds the thrust; budget is RSS of parts."""
     kw = dict(gas=G, Tc=3300.0, area_ratio=30.0, pa=0.0)
