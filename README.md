@@ -499,16 +499,19 @@ Saving is always optional (`save_dir=None` → display only).
 rockmoc ships an offline, literature-anchored validation campaign. There are two layers:
 
 1. **Identity and consistency checks** (the "deep" campaign below): PM and isentropic tables, mass conservation, closed-form Cf. These prove the equations are coded right.
-2. **Comparison against published data** (new in v0.8.0): wall pressures, boundary-layer thicknesses, contour angles and tabulated nozzle geometries from NASA reports. These prove the physics lands where real nozzles land.
+2. **Comparison against published data** (new in v0.8.0): measured thrust, engine Isp, wall heat transfer, wall pressures, boundary-layer thicknesses, contour angles and tabulated nozzle geometries from NASA reports. These prove the physics lands where real nozzles land.
 
 The second layer is the one that matters for trust, so it is spelled out first.
 
-### Against published data: 74 gated checks, all passing
+### Against published data: 95 gated checks, all passing
 
 Every row has a reference value, a tolerance and a source. Tolerances are set from the reference's own uncertainty (chart-read error, measurement band), not tuned until things pass. Full table with every number: [docs/validation_experimental.md](https://github.com/shanthoshkv/rockmoc/blob/main/docs/validation_experimental.md).
 
 | Nozzle / model | Checks | Reference | What it shows |
 |----------------|-------:|-----------|---------------|
+| **Measured thrust** | 16 | NASA TN D-293, cold-air tests of three cut-back MOC nozzles (M 5.02 / 5.82 / 6.85) and a 15° cone at ε = 10, 15, 20, 25 | Vacuum thrust coefficient C_M from the full chain (MOC wall, direct-MOC divergence loss, integral-BL friction) within **±0.5 %** for the MOC nozzles and −0.4 to −0.8 % for the cone; the test's own accuracy is ±0.5 %. |
+| **Engine Isp** | 1 | RL10A-3-3A, LOX/LH2, O/F 5.0, Pc 475 psia, ε 61 (NASA NTRS 20140011176) | `design_engine(chemistry="kinetic")` gives **444.6 ± 5.1 s** against the rated 444.4 ± 2.5 s. Frozen (441.8 s) and equilibrium (447.8 s) bracket it (informational). |
+| **Wall heat transfer** | 4 | NASA TN D-6594, measured h along the 30°–15° cone at two pressures | Energy-integral Stanton method: throat h within 12–14 %, rms log error 0.22–0.23 over 19 stations. Closed-form Bartz shown as informational (+41 % at the throat). |
 | **Axisymmetric MLN** | 27 | Zebbiche tables 5.42–5.47, γ = 1.402, Me = 1.5 … 6 | Length L/r\* within **0.03 %** across the whole Mach range, exit radius r_e/r\* exact to the printed digits, corner angle within 0.05°, max wall angle within 0.05°. Plus 3 mass-conservation rows at γ = 1.2 / 1.4. |
 | **Conical, boundary layer** | 11 | NASA TN D-5377, adiabatic and cooled inlets, three stations each | Momentum thickness θ and displacement thickness δ\* against measured profiles. Errors run 1–30 %, inside the tolerance set by each measured band. |
 | **Rao TOC (MOC)** | 10 | NASA SP-8120 chart and TM-107285 Rao-code bell | Nozzle-inlet and exit wall angles within 1.1° of the chart at ε = 10, 20, 40, 70. Whole 46-point wall of the TM-107285 bell within 0.4 % of r_e. |
@@ -532,6 +535,10 @@ Eight additional rows are **informational**: they are printed, compared and expl
 - **Conical near the arc/cone tangency** (ε = 1.9): 1-D theory misses the 2-D flow by about 6 %.
 - **Cuffel internal shock location.** The reference is where the shock meets the centreline; the detector finds the crossing near the axis, 14 % earlier.
 - **Two-phase loss.** 1.3 % off a typical 2–4 % rule of thumb. This is a plausibility check only; the Hermsen / SPP correlations are not verified here.
+- **Heat-flux peak just past the throat.** The integral method is 1.3–1.5× high at x/d\* = 0.1–0.3 (TN D-6594). Flow acceleration is not the cause: the acceleration parameter is small there, and the error is larger at the higher pressure. No published correction applies, so none is fitted.
+- **D-293 wall angles at each cut** are 0.1–1° below the report's walls (2° at M 5.02, ε 25), which include a boundary-layer displacement correction.
+
+Not in the table: the `jet.py` Euler jet puts the Mach disk of a sonic jet within 0.3 % of Ashkenas–Sherman at NPR 10, but 28 % (NPR 20) and 42 % (NPR 40) upstream, in runs that did not converge in 12 flow-throughs. Treat `jet.py` Mach-disk positions above NPR ≈ 10 as unvalidated.
 
 Two limits worth stating plainly: the separation rows are **code-to-code** (against RocketCEA, not a hot-fire test), and the axisymmetric MLN only has a published reference for the geometry, so the three mass-conservation rows are consistency checks, not data.
 

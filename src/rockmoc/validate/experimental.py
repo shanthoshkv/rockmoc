@@ -11,6 +11,10 @@ TN-D-5377  Boldman, Schmidt & Ehlers, NASA TN D-5377 (1969): turbulent BL
            surveys in a 30°–15° water-cooled conical nozzle, air, M 2.1–4.4.
 TN-D-6594  Boldman & Graham, NASA TN D-6594 (1972): measured wall heat-transfer
            coefficients (Table V) and wall temperatures (Table VI), same nozzle.
+TN-D-293   Farley & Campbell, NASA TN D-293 (1960): measured thrust of cut-back
+           MOC nozzles (M 5.02/5.82/6.85) and a 15° cone, cold air, ε 10–25.
+RL10       RL10A-3-3A rated vacuum Isp 444.4 ± 2.5 s at O/F 5.0, 16,500 lbf (NASA NTRS
+           20140011176); Pc 475 psia (NRC 2006, AF propulsion review, App. D).
 CUFFEL69   Cuffel, Back & Massier, AIAA J. 7(7) (1969): transonic flow,
            45°–15° cone, Rc/Rt = 0.625.
 TM-107285  Arrington, Reed & Rivera, NASA TM-107285 (1996): wall points of a
@@ -197,6 +201,70 @@ def _heat_transfer() -> list[Check]:
             out.append(Check(nz, case, "rms log error h_i, 19 stations", 0.0, rms, 0.25, "TN-D-6594 Table V",
                              rel=False, informational=info,
                              note=f"worst {hp[k] / hm[k]:.2f}× at x/d*={x[k] / (2 * Rt):.2f}"))
+    return out
+
+
+# --- NASA TN D-293: measured thrust of truncated MOC nozzles and a 15° cone ---------------
+# Unheated dry air, P_N 22,000 lb/ft², throat d 4.75 in, Rc ≈ 0.8 d (8/10 streamline). Ideal
+# contours for uniform exit M 5.018 / 5.819 / 6.851, built only to ε 25, cut back to 20, 15, 10.
+# C_M = F_vac / (φ A* P_N), Fig. 9 measured points (read from the scan, ±0.002); wall angles at
+# each cut from the Fig. 2 table (BL-displacement-corrected walls).
+_D293 = {
+    "eps": (10, 15, 20, 25),
+    "CM": {5.018: (1.607, 1.647, 1.674, 1.690), 5.819: (1.596, 1.635, 1.665, 1.685),
+           6.851: (1.577, 1.622, 1.646, 1.667), "cone": (1.616, 1.643, 1.658, 1.672)},
+    "wall_deg": {5.018: (12.9, 8.9, 5.7, 2.9), 5.819: (16.8, 14.0, 11.4, 9.8), 6.851: (20.7, 17.5, 15.3, 13.9)},
+}
+
+
+def _thrust_d293() -> list[Check]:
+    """Vacuum thrust coefficient of cut-back MOC nozzles and a 15° cone vs measured C_M."""
+    from rockmoc.analysis.boundary_layer import correct_wall_bl
+    from rockmoc.designers import DesignSpec, design_conical, design_ideal
+    from rockmoc.performance.integrated import integrated_performance
+
+    Rt, PN, TN, rc = 2.375 * IN, 22000 * 47.880259, 300.0, 1.6
+    out = []
+    for key, cms in _D293["CM"].items():
+        if key == "cone":
+            spec = DesignSpec(gas=AIR, throat_radius=Rt, exit_mach=float(AIR.mach_from_area_ratio(26.0)), throat_rc_over_rt=rc)
+            c0, name = design_conical(spec, half_angle_deg=15.0).contour, "15° cone"
+        else:
+            spec = DesignSpec(gas=AIR, throat_radius=Rt, exit_mach=key, n_characteristics=60, throat_rc_over_rt=rc)
+            c0, name = design_ideal(spec).contour, f"MOC ideal M {key:.2f}"
+        for eps, cm, ang in zip(_D293["eps"], cms, _D293["wall_deg"].get(key, (None,) * 4)):
+            re = Rt * math.sqrt(eps)
+            i = int(np.argmax(c0.r >= re))
+            x_cut = float(np.interp(re, c0.r[i - 1:i + 1], c0.x[i - 1:i + 1]))
+            c = c0.truncate((x_cut - c0.x[0]) / (c0.x[-1] - c0.x[0]))
+            bl = correct_wall_bl(c, AIR, throat_radius=Rt, pc=PN, Tc=TN, wall_temperature=TN)
+            p = integrated_performance(c, AIR, throat_radius=Rt, exit_mach=float(AIR.mach_from_area_ratio(eps)),
+                                       pc=PN, Tc=TN, rc_over_rt=rc, delta_cf_friction=bl.delta_cf_friction)
+            case = f"TN D-293 {name}, ε {eps}"
+            out.append(Check(name, case, "C_M (vacuum Cf)", cm, p.Cf_vac, 0.01, "TN-D-293 Fig. 9",
+                             note="measured ±0.5 %; MOC march + integral BL friction"))
+            if ang is not None:
+                out.append(Check(name, case, "wall angle at cut [deg]", ang, math.degrees(c.theta[-1]), 1.5,
+                                 "TN-D-293 Fig. 2", rel=False, informational=True,
+                                 note="reference wall includes the δ* correction"))
+    return out
+
+
+def _engine_rl10() -> list[Check]:
+    """RL10A-3-3A vacuum Isp (444.4 ± 2.5 s, NASA 20140011176; Pc 475 psia, NRC 2006 App. D)."""
+    from rockmoc.engine import design_engine
+
+    F, pc, ref = 16500 * 4.4482216, 475 * 6894.757, 444.4
+    case, src = "RL10A-3-3A, LOX/LH2 O/F 5.0, Pc 475 psia, ε 61", "NASA 20140011176"
+    out = []
+    for chem in ("kinetic", "frozen", "equilibrium"):
+        r = design_engine(F, pc, propellants=("LOX", "LH2", 5.0), chemistry=chem, kind="rao", area_ratio=61.0,
+                          Tw=800.0, uncertainty=chem == "kinetic")
+        isp = r["performance"]["Isp_vac_s"]
+        note = (f"±{r['isp_uncertainty']['total_s']:.1f} s model band; spec ±2.5 s; c* efficiency not modelled"
+                if chem == "kinetic" else f"{chem} bound")
+        out.append(Check(f"engine ({chem})", case, "vacuum Isp [s]", ref, isp, 0.01, src,
+                         informational=chem != "kinetic", note=note))
     return out
 
 
@@ -464,7 +532,7 @@ def run_experimental_validation() -> list[Check]:
         warnings.simplefilter("ignore", MOCFallbackWarning)
         return [*_boundary_layer(), *_throat(), *_cone(), *_rao(), *_aerospike(), *_mln_invariants(),
                 *_separation(), *_internal_shock(), *_kinetics(), *_two_phase(), *_euler_throat(),
-                *_heat_transfer()]
+                *_heat_transfer(), *_thrust_d293(), *_engine_rl10()]
 
 
 def experimental_report_markdown(rows: list[Check]) -> str:
