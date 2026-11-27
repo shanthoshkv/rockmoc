@@ -114,4 +114,24 @@ if m.get("Tw_profile"):
     s = s.replace("value uniform TWALL;", f"value nonuniform List<scalar>\n{len(vals)}\n(\n{lst}\n)\n;")
     f.write_text(s)
 
+# measured entrance boundary layer (delta, Delta, Tw): Bartz two-layer profile as in rockmoc
+# u/U = (y/delta)^(1/7); (T0 - T0loc)/(T0 - Tw) = 1 - (y/Delta)^(1/7); low inlet Mach, so
+# p0(y) = p + (p0 - p) (rho/rho_e) (u/U)^2 with rho/rho_e = T0 / T0loc
+if m.get("inlet_bl"):
+    dl, Dl, Tw_in = m["inlet_bl"]
+    j = Ctext.index("inlet", Ctext.index("boundaryField"))
+    Ci = read_vectors(Ctext, j)
+    ri = np.abs(Ci[:, 1]) if m["planar"] else np.hypot(Ci[:, 1], Ci[:, 2])
+    y = np.maximum(rw[0] - ri, 0.0)
+    f = np.minimum(y / dl, 1.0) ** (1 / 7)
+    T0l = Tw_in + (T0 - Tw_in) * np.minimum(y / max(Dl, 1e-12), 1.0) ** (1 / 7)
+    Mi = mach_from_eps(np.array([max((rw[0] / Rt) ** (1 if m["planar"] else 2), 1.0 + 1e-9)]), np.array([False]))[0]
+    pin = p0 * (1 + 0.5 * (g - 1) * Mi * Mi) ** (-g / (g - 1))
+    p0l = pin + (p0 - pin) * (T0 / T0l) * f * f
+    for name, key, vals in (("p", "P0INLET", p0l), ("T", "T0INLET", T0l)):
+        fp = case / "0" / name
+        lst = "\n".join(f"{v:.8g}" for v in vals)
+        fp.write_text(fp.read_text().replace(f"uniform {key};", f"nonuniform List<scalar>\n{len(vals)}\n(\n{lst}\n)\n;"))
+    print(f"init: inlet BL delta={dl:.4g} Delta={Dl:.4g} Tw={Tw_in:.4g}, Mi={Mi:.4f}, p0 min/max {p0l.min():.6g}/{p0l.max():.6g}")
+
 print(f"init: {N} cells, p0={p0:.6g} T0={T0:.6g}, M range {M.min():.3f}-{M.max():.3f}")

@@ -279,8 +279,11 @@ def build_cases() -> list[Case]:
                   bl_theta=bl.theta_mom.tolist(), bl_cf=(bl.cf.tolist() if bl.cf is not None else None),
                   exp_bl={str(k): v for k, v in d["surveys"][inlet].items()})
         Tw = (list(np.array(d["xd"]) * d["dstar"]), d["tw_ad" if inlet == "adiabatic" else "tw_co"])
+        # measured nozzle-entrance layer (Table I(b)): without it the CFD layer starts from zero and both inlets give the same θ
+        _, dl, Dl = d["inlet"][inlet]
         add(Case(f"t4_d5377_{inlet}", "T4", f"TN D-5377 viscous, {inlet}-inlet wall temperature", w.x, w.r, Rt5, air_v, d["P0"], d["T0"],
-                 mode="chamber", n_ft=1.7, viscous={"Tw": Tw, "dy_wall": 5.0e-6}, nr=100, breaks=ref5_breaks(w, d), ref=r5))  # dy: y+ ~3 downstream, ~12 throat (explicit dt limit)
+                 mode="chamber", n_ft=1.7, viscous={"Tw": Tw, "dy_wall": 5.0e-6, "inlet_bl": (dl, Dl, Tw[1][0])}, nr=100,
+                 breaks=ref5_breaks(w, d), ref=r5))  # dy: y+ ~3 downstream, ~12 throat (explicit dt limit)
     M_mol = RU / 355.0
     Gv = Gas(1.22, 355.0, sutherland=sutherland_fit(lambda T: bartz_viscosity(T, M_mol)))
     prv = design_production(spec(n=120), apply_bl=True, kind="mln", pc=1e6, Tc=3200.0)
@@ -689,8 +692,9 @@ def write_case(case: Case) -> dict:
         inl = {"p": f"type fixedValue; value uniform {pi:.8g};", "T": f"type fixedValue; value uniform {Ti:.8g};",
                "U": f"type fixedValue; value uniform ({Ui * math.cos(case.inlet_angle):.8g} {Ui * math.sin(case.inlet_angle):.8g} 0);"}
     else:
-        inl = {"p": f"type totalPressure; p0 uniform {case.p0:.8g}; value uniform {case.p0:.8g};",
-               "T": f"type totalTemperature; gamma {g_}; T0 uniform {case.T0:.8g}; value uniform {case.T0:.8g};",
+        bl_in = vis and case.viscous.get("inlet_bl")  # P0INLET/T0INLET: profiles written by init_fields.py
+        inl = {"p": f"type totalPressure; p0 uniform {'P0INLET' if bl_in else f'{case.p0:.8g}'}; value uniform {case.p0:.8g};",
+               "T": f"type totalTemperature; gamma {g_}; T0 uniform {'T0INLET' if bl_in else f'{case.T0:.8g}'}; value uniform {case.T0:.8g};",
                "U": "type pressureInletOutletVelocity; value uniform (0 0 0);"}
     if case.plume:
         outl = {"p": f"type waveTransmissive; field p; phi phi; rho rho; psi thermo:psi; gamma {g_}; fieldInf {pa}; lInf {5 * case.wall_r[-1]:.6g}; value uniform {pa};",
@@ -780,6 +784,7 @@ def write_case(case: Case) -> dict:
             "Rt": case.Rt, "gamma_init": g_, "R_init": gas.R, "p0": case.p0, "T0": case.T0, "plume": case.plume,
             "inlet_M": case.inlet[0] if case.inlet else None, "inlet_p": case.inlet[1] if case.inlet else None,
             "inlet_T": case.inlet[2] if case.inlet else None, "Tw_profile": Tw if (vis and isinstance(Tw, (list, tuple))) else None,
+            "inlet_bl": case.viscous.get("inlet_bl") if vis else None,
             "ncell": ncell, "endTime": end, "spike": case.mesher is not None,
             "nproc": case.nproc, "est_h": end * case.ref["wall_s_per_s"] / 3600 if "wall_s_per_s" in case.ref else None}
     wr(d / "meta.json", json.dumps(meta))
