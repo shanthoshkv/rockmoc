@@ -23,6 +23,7 @@ Velocities are normalised by a* (V = M*) and densities by ρ*, so ρV = 1/(A/A*)
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -187,6 +188,27 @@ def _solve_d(ND: list[FlowPoint], mND: list[float], r_exit: float, gas: MOCGas, 
     return None
 
 
+def _net_on_wall(contour: Contour, gas: MOCGas, **kw: Any) -> CharNet:
+    """Characteristic net of a given wall (direct MOC march), in the contour's frame."""
+    from rockmoc.moc.analysis import analyze_wall
+
+    an = analyze_wall(contour, gas, **kw)
+    x0 = float(np.asarray(contour.x)[int(np.argmin(contour.r))])
+    P = {k: (replace(p, x=p.x + x0) if x0 else p) for k, p in an.points.items()}
+    net = CharNet()
+    rows: dict[int, list[tuple[int, FlowPoint]]] = {}
+    cols: dict[int, list[tuple[int, FlowPoint]]] = {}
+    for (a, b), p in P.items():
+        rows.setdefault(a, []).append((b, p))
+        cols.setdefault(b, []).append((a, p))
+    net.interior = [[p for _, p in sorted(v, key=lambda t: t[0])] for _, v in sorted(rows.items()) if len(v) >= 2]
+    net.c_minus = [[p for _, p in sorted(v, key=lambda t: t[0])] for _, v in sorted(cols.items()) if len(v) >= 2]
+    net.points = list(P.values())
+    net.wall = sorted((p for p in net.points if p.kind == PointKind.WALL), key=lambda p: p.x)
+    net.axis = sorted((p for p in net.points if p.kind == PointKind.AXIS), key=lambda p: p.x)
+    return net
+
+
 def rao_length_reference(Rt: float, eps: float, Rc: float) -> float:
     """15° conical nozzle length incl. throat arc (Rao's length-fraction basis)."""
     a15 = math.radians(15.0)
@@ -312,6 +334,13 @@ def design_rao_moc(
     contour = blend_contours(_wall_to_contour(wall_lo, Rt, axial_exit=False),
                              _wall_to_contour(wall, Rt, axial_exit=False), w,
                              n=max(200, 6 * n_chars), axial_exit=False)
+    # The returned wall blends the lo/hi inflection nodes, so neither node's lattice is its flow
+    # (t1_raoctl_80: hi net ended 0.14 Rt short, 2.8 % Rt off the wall, Mach up to 4 % off vs CFD).
+    # Re-march the final wall; a failed march keeps the hi-node net.
+    try:
+        net = _net_on_wall(contour, gas, n_chars=n_chars, throat_mach=throat_mach, rc_over_rt=rc_over_rt, delta=delta)
+    except (MeshError, ThermoError, ValueError):
+        pass
     E_th = (1.0 - w) * de_lo[-1].theta + w * DE[-1].theta
     E_M = (1.0 - w) * de_lo[-1].M + w * DE[-1].M
     meta = {

@@ -86,6 +86,11 @@ def test_rao_control_surface():
     assert r.meta["method"] == "rao_moc_toc"
     assert r.metrics.length > 0
     assert r.meta["theta_n_deg"] > r.meta["theta_e_rao_deg"]
+    # returned net is the flow of the returned (blended) wall, not of one inflection node
+    import numpy as np
+    wx = np.array([p.x for p in r.net.wall])
+    wr = np.array([p.r for p in r.net.wall])
+    assert np.max(np.abs(wr - np.interp(wx, r.contour.x, r.contour.r))) < 1e-3 * 0.05
 
 
 @pytest.mark.slow
