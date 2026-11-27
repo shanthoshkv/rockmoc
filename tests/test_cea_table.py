@@ -19,6 +19,13 @@ PC, OF = 7e6, 2.4
 G0 = 9.80665
 
 
+def test_frozen_throat_gamma_is_frozen():
+    # CEA's throat is equilibrium (γ ≈ 1.13); the frozen table must not start from it
+    tb = build_cea_table("LOX", "RP1", OF, PC, mode="frozen")
+    assert abs(tb.gamma_local[0] - tb.gamma_local[1]) < 1e-3
+    assert VariableGammaGas(tb).gamma > 1.18
+
+
 @pytest.mark.parametrize("mode", ["equilibrium", "frozen"])
 def test_table_reproduces_cea_isp_mach_cstar(mode):
     tb = build_cea_table("LOX", "RP1", OF, PC, mode=mode)

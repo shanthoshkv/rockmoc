@@ -115,6 +115,10 @@ def _build(ox: str, fuel: str, of: float, pc: float, mode: str, eps_max: float, 
 
     p_abs = p_pc * pc
     gamma = rho_a * a_a**2 / p_abs
+    if mode == "frozen":
+        # CEA's throat state is equilibrium (γ_s ≈ 1.13 for LOX/RP-1), the nodes after it are frozen
+        # (≈ 1.21): carry the frozen γ to M = 1 so gamma_ref and the start line see the gas they expand
+        gamma[0] = gamma[1]
     V = np.sqrt(np.maximum(2.0 * (hc - h_a), 0.0))
     V[0] = at
     resid = float(np.max(np.abs(V[1:] / (M_a[1:] * a_a[1:]) - 1.0)))
