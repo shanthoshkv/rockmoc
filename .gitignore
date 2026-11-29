@@ -155,6 +155,9 @@ cfd_validation/cases_v1/
 validation/data/cfd/
 validation/data/case_setup/
 validation/latex/
+validation/index.html
+docs/images/cfd_case_table.md
+reports/cfd_case01/
 validation/rockmoc_CFD_validation_report.pdf
 
 # ----- LaTeX build output -----

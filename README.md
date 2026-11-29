@@ -31,7 +31,7 @@ Most open-source nozzle scripts stop at a planar textbook MLN, and nobody checks
 - **Every common contour.** Minimum-length (planar and axisymmetric), ideal, truncated ideal (TIC), Rao TOP/TOC, conical, and annular aerospikes (full, truncated, with cowl).
 - **Real gas, not just constant γ.** Equilibrium and frozen RocketCEA tables feed the MOC directly, so exit Mach, wall length and Isp all see the same gas.
 - **The losses you actually subtract.** Compressible boundary layer, divergence, separation (Summerfield, Kalt–Badal, Schmucker), two-phase and finite-rate kinetics.
-- **Validated in the open.** 74 gated checks against published NASA/NACA data, plus 49 OpenFOAM cases. Isp is within **0.04 %** of CFD for MLN, ideal and TIC bells, and aerospike Cf is within **0.7 %** at design.
+- **Validated in the open.** 95 gated checks against published NASA/NACA data, plus 49 OpenFOAM cases. Isp is within **0.06 %** of CFD for MLN and ideal bells (TIC within 0.14 %), and aerospike Cf is within **0.7 %** at design.
 - **Goes straight to CAD and CFD.** Exports CSV, SolidWorks curves, DXF, shell offsets and OpenFOAM `blockMeshDict`, in any unit.
 - **Light.** The core needs NumPy and SciPy only. The CLI needs nothing extra.
 
