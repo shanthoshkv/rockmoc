@@ -4,6 +4,6 @@ title: "rockmoc: Method of characteristics rocket nozzle design in Python"
 authors:
   - family-names: "KV"
     given-names: "Shanthosh"
-version: 1.0.1
+version: 1.1.0
 license: MIT
 repository-code: "https://github.com/shanthoshkv/rockmoc"

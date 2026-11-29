@@ -65,7 +65,7 @@ rockmoc design --type rao --Me 3 --gamma 1.25 --Rt 50 --in-units mm --export csv
 - [**How to use (full guide)**](https://github.com/shanthoshkv/rockmoc/blob/main/docs/how_to_use.md) ← start here if you are new
 - [**Project website**](https://aboutkvs.vercel.app/rockmoc.html) — interactive gallery, validation, API overview
 - [What rockmoc is](#what-rockmoc-is)
-- [What's new in v1.0.0](#whats-new-in-v100)
+- [What's new](#whats-new-in-v110)
 - [Real-gas nozzle flow](#real-gas-nozzle-flow)
 - [Nozzle types](#nozzle-types)
 - [Capabilities](#capabilities)
@@ -105,7 +105,15 @@ It is built for:
 
 ---
 
-## What's new in v1.0.0
+## What's new in v1.1.0
+
+- `design_engine`: thrust chamber from propellants and thrust, with frozen, equilibrium or finite-rate chemistry, wall heat flux, friction loss and an Isp uncertainty budget.
+- Advanced nozzles: contour optimiser, dual-bell, expansion-deflection, linear plug, scarfed nozzle, spike off-design.
+- New measured-data checks (NASA thrust and heat transfer, RL10A-3-3A Isp): 95 of 95 gated checks pass. OpenFOAM: 309 of 318.
+
+The advanced nozzles and jet estimates are experimental. Full list in [CHANGELOG.md](https://github.com/shanthoshkv/rockmoc/blob/main/CHANGELOG.md).
+
+## What changed in v1.0.0
 
 v1.0.0 is the **OpenFOAM validation release** (first stable release; 0.10.0 on PyPI is the same code). 45 CFD cases (`cfd_validation/`) compared rockmoc against `rhoCentralFoamAxi`, and the disagreements turned into fixes:
 
@@ -116,9 +124,9 @@ v1.0.0 is the **OpenFOAM validation release** (first stable release; 0.10.0 on P
 - Boundary-layer loss charged as the exit control volume, not as ∫τ_w dA.
 - Kliegel–Levine throat start line up to Rc/Rt = 4; planar MLN wall rebuilt from the characteristic network; CLI default `-n` 80.
 
-Result: Isp within **0.06 %** of CFD for MLN, ideal and production nozzles (TIC 0.14 %), and within 0.25 % for cones and Rao bells. 291 of 333 gated checks passed at release (now 309 of 318 on `main`). See [Against OpenFOAM](#against-openfoam-45-cfd-cases-309-of-318-gated-checks-pass) and [CHANGELOG.md](https://github.com/shanthoshkv/rockmoc/blob/main/CHANGELOG.md).
+Result: Isp within **0.06 %** of CFD for MLN, ideal and production nozzles (TIC 0.14 %), and within 0.25 % for cones and Rao bells. 291 of 333 gated checks passed at release (309 of 318 after the v1.1.0 reruns). See [Against OpenFOAM](#against-openfoam-45-cfd-cases-309-of-318-gated-checks-pass) and [CHANGELOG.md](https://github.com/shanthoshkv/rockmoc/blob/main/CHANGELOG.md).
 
-**Since v1.0.0 (on `main`):** the aerospike now has its own CFD tier. Four annular-spike cases (design point, under- and overexpanded, 25 % truncated) run in OpenFOAM with the ambient air included. See [Aerospike against OpenFOAM](#aerospike-against-openfoam-t5).
+**v1.0.1:** the aerospike got its own CFD tier. Four annular-spike cases (design point, under- and overexpanded, 25 % truncated) run in OpenFOAM with the ambient air included. See [Aerospike against OpenFOAM](#aerospike-against-openfoam-t5).
 
 Older release notes (v0.8 boundary layer and throat rebuild, v0.9 sweeps and units) are in [CHANGELOG.md](https://github.com/shanthoshkv/rockmoc/blob/main/CHANGELOG.md).
 
@@ -892,7 +900,7 @@ If rockmoc helps your coursework, thesis or paper, a citation is appreciated:
   author  = {Shanthosh KV},
   title   = {rockmoc: Method of characteristics rocket nozzle design in Python},
   year    = {2026},
-  version = {1.0.0},
+  version = {1.1.0},
   url     = {https://github.com/shanthoshkv/rockmoc}
 }
 ```

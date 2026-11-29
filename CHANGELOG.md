@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.1.0 — engine sizing, advanced nozzles, measured-data validation
+
+### Added
+- `design_engine`: throat from thrust, chamber from L*, gas-side heat flux, coolant temperature
+  rise; frozen, equilibrium or finite-rate (kinetic) chemistry (O2/H2, O2/CH4, and LOX/RP-1 via an
+  n-dodecane surrogate); wall-friction loss; optional Isp uncertainty budget.
+- Advanced nozzles: contour optimiser, dual-bell, expansion-deflection, linear plug, scarfed
+  nozzle, spike off-design, with lip-plume and constant-pressure-boundary marchers. Experimental.
+- `jet_estimates`, `jet_map`, `jet_grid_study`, shock relations and a HLLC Euler solver.
+  Experimental: Mach-disk positions above NPR ~10 are not validated.
+- Measured-data checks: NASA TN D-6594 heat transfer, TN D-293 thrust, RL10A-3-3A Isp
+  (95/95 gated pass).
+- Preprint source (`paper/`) and `CITATION.cff`.
+
+### Changed
+- MLN fan rays are cosine-clustered. MLN contours shift slightly; axis Mach converges faster.
+- `design_engine` heat flux defaults to the energy-integral Stanton method.
+- OpenFOAM campaign rerun and recounted: 309/318 gated checks (was 291/333). Part of the change
+  is that the MLN/ideal axis max Mach error is now informational.
+
+### Fixed
+- Shifting-equilibrium MOC thrust integral used a fixed gas constant (~2 % Isp low).
+- Frozen CEA tables started from the equilibrium throat gamma.
+- Rao TOC returned a characteristic net that did not match its blended wall.
+- Internal-shock detector missed the TOP bell shock.
+
 ## 1.0.1 — aerospike CFD tier, README
 
 - New OpenFOAM tier T5 (`cfd_validation/spike.py`): Lee/Vernacchia annular spike at design, `pa = 0.3 pe`, `pa = 3 pe` and 25 % truncated. Cf within 0.7 % of CFD at design; overexpanded Cf under-predicted by 6.8 % (no altitude-compensation recompression in the fixed wall-pressure model).
