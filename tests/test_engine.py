@@ -1,5 +1,5 @@
-import pytest
 import numpy as np
+import pytest
 from scipy.integrate import trapezoid
 
 from rockmoc import PerfectGas, design_engine
