@@ -252,6 +252,11 @@ def _thrust_d293() -> list[Check]:
 
 def _engine_rl10() -> list[Check]:
     """RL10A-3-3A vacuum Isp (444.4 ± 2.5 s, NASA 20140011176; Pc 475 psia, NRC 2006 App. D)."""
+    try:
+        import cantera  # noqa: F401
+        import rocketcea  # noqa: F401
+    except ImportError:
+        return []
     from rockmoc.engine import design_engine
 
     F, pc, ref = 16500 * 4.4482216, 475 * 6894.757, 444.4
