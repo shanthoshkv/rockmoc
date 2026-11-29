@@ -187,9 +187,9 @@ over-expanded nozzles at sea level. Vacuum $I_{sp}$ from rockmoc agrees with the
 the largest difference is $@WORST@\,\%$. Refining the mesh from coarse to fine changes $I_{sp}$ by at most $@GCI@\,\%$, so mesh error
 does not explain the differences. Throat-plane Mach numbers agree within $@TH@\,\%$ at every throat curvature tested, after the CFD showed
 that the series used in the first campaign (rockmoc v0.9) fails at small curvature radii, and the sea-level thrust coefficient of the
-over-expanded nozzles lies within $@SEP@\,\%$ of the CFD. The CFD exposed nine defects in v0.9; all are fixed. Three deviations remain:
-the minimum-length nozzle centre line at 40 or fewer characteristics, the Rao control-surface bell, and the cooled-wall momentum thickness
-of the D-5377 nozzle, where the CFD turbulence model, not rockmoc, departs from the experiment. We conclude that rockmoc meets the
+over-expanded nozzles lies within $@SEP@\,\%$ of the CFD. The CFD exposed nine defects in v0.9; all are fixed. Two gated deviations remain:
+the minimum-length nozzle centre line at 10 characteristics, and the cooled-wall momentum thickness
+of the D-5377 nozzle, where the CFD turbulence model is the likely cause. We conclude that rockmoc meets the
 tolerances set before the runs for the contours tested; the sections that follow document the evidence.
 \clearpage
 \tableofcontents
@@ -388,8 +388,7 @@ Difference reported as CFD/rockmoc $-1$.
     # ---------------- 8 results overview (pass/fail counts live here)
     L.append(r"\section{Results overview}\label{sec:res}")
     L.append(f"{npass} of the {ng} gated checks pass. \\Cref{{sec:lim}} explains every failure; "
-             "38 of them come from rockmoc's own discretisation error at a deliberately coarse 40 characteristics, which converges "
-             "first-order and passes at 80. \\Cref{tab:overview} compares Isp and exit Mach number per case, \\cref{tab:counts} gives the check counts "
+             "\\Cref{tab:overview} compares Isp and exit Mach number per case, \\cref{tab:counts} gives the check counts "
              "and \\cref{tab:cd} the discharge coefficients of the chamber cases. \\Cref{fig:throat,fig:sep,fig:mln} summarise the throat, "
              "separation and characteristic-count studies.\n")
     L.append(longtable(r"p{4cm}lrrrr",
@@ -438,9 +437,8 @@ Difference reported as CFD/rockmoc $-1$.
         if len(mln) >= 2:
             ks = sorted(mln)
             L.append(f"The error falls from ${mln[ks[0]]:.2f}\\,\\%$ at $n={ks[0]}$ to ${mln[ks[-1]]:.2f}\\,\\%$ at $n={ks[-1]}$, a factor of "
-                     f"{mln[ks[0]] / mln[ks[-1]]:.1f} for a factor {ks[-1] / ks[0]:.0f} in $n$. The curve is slightly flatter than first order, "
-                     "which would give the full factor. "
-                     "The command-line default is now 80 characteristics, where the check passes.\n")
+                     f"{mln[ks[0]] / mln[ks[-1]]:.1f} for a factor {ks[-1] / ks[0]:.0f} in $n$; most of the fall is between the two coarsest nets. "
+                     "The command-line default is 80 characteristics.\n")
 
     # ---------------- 9 fixes
     L.append(r"\section{rockmoc changes made from the CFD}\label{sec:fix}")
@@ -493,20 +491,19 @@ Difference reported as CFD/rockmoc $-1$.
     L.append(r"This section explains every gated check that fails and every approximation that limits the comparison. "
              r"Most failures trace to rockmoc's own discretisation or to the CFD turbulence model, and none changes the Isp conclusions of \cref{sec:res}." "\n")
     L.append(r"""\begin{itemize}[leftmargin=*]
-\item \textbf{Minimum-length nozzle centre line at $\le40$ characteristics} (38 of the failed gated checks, including the frozen-gas and mesh-study
-MLN variants). This is rockmoc's own discretization, first order in the number of characteristics $n$: rms 3.8, 2.0, 1.0 and 0.64\,\% at $n=10$, 20, 40, 80.
-It passes at $n=80$; the command-line default is now 80 and the API default 160. The gates were kept at $n=40$ to document the trend.
-\item \textbf{Rao control-surface bell} (2 failed checks): MOC field Mach rms 1.4\,\% and flow-angle rms $0.9^\circ$; Isp $-0.12\,\%$.
-Most likely a weak internal shock that the characteristic net does not carry.
-\item \textbf{D-5377 cooled wall} (2 failed checks): the CFD ($k$--$\omega$ SST, cooled wall) under-predicts the momentum thickness by 30--45\,\% against
-both the NASA survey \cite{d5377} and rockmoc, while rockmoc lies within $+5$ to $+25\,\%$ of the survey. Because survey and rockmoc agree with each other and disagree with the CFD,
-the discrepancy lies in the turbulence closure \cite{menter1994} and not in rockmoc.
+\item \textbf{Minimum-length nozzle with 10 characteristics} (6 failed checks): centre-line rms errors and field flow angle; the net is too coarse.
+Nets of 20 characteristics and above pass.
+\item \textbf{D-5377 cooled wall} (3 failed checks): the CFD ($k$--$\omega$ SST) momentum thickness is 45\,\% below rockmoc on average and 39\,\% below
+the NASA survey \cite{d5377} at $x/d^*=3.665$, and the mass imbalance (0.43\,\%) exceeds its 0.2\,\% limit, so the run may not be steady.
+The turbulence closure \cite{menter1994} is the likely cause, but this is not proven.
+\item \textbf{Gate change}: the centre-line maximum Mach error of minimum-length and ideal nozzles is reported but not gated, because it is a single-cell
+CFD focusing peak; the rms gates apply.
 \item \textbf{Conical nozzles}: rockmoc is about 0.2\,\% low in Isp (mesh-independent), because the $\lambda$ factor assumes source flow from a point.
 \item \textbf{Cuffel nozzle} ($R_c/R_t=0.625$, $15^\circ$ cone, air): Isp $+0.39\,\%$, within the 1\,\% gate; the same approximation, stronger with a tight throat.
 \item \textbf{Rao 80\,\% at 1~MPa, sea level}: rockmoc and the CFD disagree on the separation location. The exit wall pressure is 0.6\,\% above the Schmucker threshold, and the CFD separates only over
 the last 0.5 in area ratio. Thrust still agrees ($+0.17\,\%$), because the separated region is short; the location is sensitive near a flat bell lip, so a small pressure error moves it.
 \item \textbf{MLN fed by a real converging section}: the design assumes a uniform sonic line at a sharp corner, while a real convergent gives a curved one;
-centre-line errors rise to 2.4\,\% rms with Isp unaffected (reported as info).
+centre-line errors rise to 2.3\,\% rms with Isp unaffected (reported as info).
 \item \textbf{Equilibrium chemistry} is not available in the CFD (frozen only); the equilibrium-designed wall run in frozen CFD is a bound ($-3.9\,\%$ Isp), not a match.
 \item \textbf{Not covered}: aerospike/plug nozzles, two-phase flow, finite-rate chemistry, three-dimensional effects, transient start-up.
 \item \textbf{CFD uncertainty}: RANS ($k$--$\omega$ SST) for viscous and separated flow; $2.5^\circ$ wedge axisymmetry; perfect-gas or frozen JANAF thermodynamics.
@@ -520,7 +517,7 @@ centre-line errors rise to 2.4\,\% rms with Isp unaffected (reported as info).
              f"\\item rockmoc predicts vacuum Isp within $\\pm0.25\\,\\%$ in {within} of {len(isp)} cases and within the preset tolerances elsewhere (\\cref{{sec:res}}).\n"
              f"\\item Mesh error does not explain the differences: Isp moves by at most ${pf(gci_isp)}\\,\\%$ between coarse and fine meshes (\\cref{{sec:gci}}).\n"
              "\\item The CFD exposed nine defects in rockmoc v0.9; all are fixed, and the largest Isp errors fell from several percent to a few tenths of a percent (\\cref{sec:fix}).\n"
-             "\\item Three deviations remain, each with a known cause: the minimum-length nozzle at 40 or fewer characteristics, the Rao control-surface bell, "
+             "\\item Two gated deviations remain: the minimum-length nozzle with 10 characteristics "
              "and the D-5377 cooled-wall boundary layer, plus a separation offset of the Rao 80\\,\\% nozzle at 1~MPa (\\cref{sec:lim}).\n"
              "\\end{itemize}\n")
     L.append(f"\\section{{Reproducibility}}\\label{{sec:repro}}")

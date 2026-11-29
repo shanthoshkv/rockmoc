@@ -40,6 +40,10 @@ def g(v):
         return v
 
 
+def err(c):
+    return f"{100 * float(c['error']):+.2f} %" if c["relative"] == "True" else g(c["error"])
+
+
 def checks_md():
     by = defaultdict(list)
     for c in C:
@@ -50,7 +54,7 @@ def checks_md():
         out.append(f"<details><summary><code>{r['case']}</code>: {r['title']} ({r['gated_pass']} pass, {r['gated_fail']} fail, "
                    f"{len(cs)} rows)</summary>\n\n| quantity | rockmoc | CFD | error | tolerance | status | note |\n|---|--:|--:|--:|--:|---|---|")
         for c in cs:
-            out.append(f"| {c['quantity']} | {g(c['rockmoc'])} | {g(c['cfd'])} | {g(c['relative'] if c['relative'] else c['error'])} | "
+            out.append(f"| {c['quantity']} | {g(c['rockmoc'])} | {g(c['cfd'])} | {err(c)} | "
                        f"{g(c['tolerance'])} | {c['status']} | {c['note']} |")
         out.append("\n</details>\n")
     return "\n".join(out)

@@ -438,7 +438,7 @@ def summary_figs(rows, v1):
         n_ = np.array([n for n, _ in ns], float)
         e_ = np.array([100 * r["axis_M_rms"] for _, r in ns])
         a.loglog(n_, e_, "ko-", label="axis Mach rms error")
-        a.loglog(n_, e_[0] * n_[0] / n_, color=GREY, ls=":", lw=1.2, label=r"first order, $\propto 1/n$")
+        a.loglog(n_, e_[0] * n_[0] / n_, color=GREY, ls=":", lw=1.2, label=r"first-order slope, for reference")
         a.axhline(1.0, color=GREY, ls="-.", lw=1, label="1 % gate")
         a.set_xlabel(r"characteristics $n$ [–]")
         a.set_ylabel(r"axis $M$ rms error [%]")
@@ -582,7 +582,9 @@ def main():
             shutil.rmtree(OUT / sub, ignore_errors=True)
     FIG.mkdir(parents=True, exist_ok=True)
     DATA.mkdir(parents=True, exist_ok=True)
-    names = sorted(p.parent.name for p in RAW.glob("*/cfd.npz") if (CASES / p.parent.name).exists())
+    # T5 has spike.py, T7 has t7.py (same exclusion as compare.compare_all)
+    names = sorted(p.parent.name for p in RAW.glob("*/cfd.npz")
+                   if (CASES / p.parent.name).exists() and not p.parent.name.startswith(("t5_", "t7_")))
     sel = [a for a in sys.argv[1:] if not a.startswith("--")]
     names = [n for n in names if not sel or n in sel]
     rt, v1 = runtimes(), v1_isp()
@@ -809,8 +811,7 @@ def write_html(rows, allchecks, sections, figs, v1):
     # 7 overview table
     H.append('<h2 id=s7>8. Results overview</h2>')
     H.append(f"<p>{npass} of {ng} pre-set gated checks pass; every one of the {ng - npass} failures is explained in "
-             "<a href='#s10'>Limitations</a> (38 are rockmoc's own grid error at a deliberately coarse 40 characteristics, which "
-             "converges first-order and passes at 80).</p>")
+             "<a href='#s10'>Limitations</a>.</p>")
     H.append(table(["case", "tier", "Isp rockmoc [s]", "Isp CFD [s]", "ΔIsp", "exit M CFD", "Cd CFD", "Cd rockmoc", "axis M rms", "field M rms", "pass", "fail", "info"],
                    [[f'<a href="#c_{r["name"]}">{r["name"]}</a>', r["tier"], fmt(r["isp_ref"], 6), fmt(r["isp_cfd"], 6),
                      (f"{r['isp_err']:+.2f} %" if math.isfinite(r["isp_err"]) else "–") + ("" if r["isp_gated"] or not r["isp_ref"] else " (info)"),
@@ -821,7 +822,7 @@ def write_html(rows, allchecks, sections, figs, v1):
     H.append("<p class=mute>Plume (separation) cases have no vacuum Isp comparison: their CFD 'Isp' is the sea-level value. "
              "Experiment cases (D-5377) are compared against the measurements and Cd.</p>")
     for k, cap in (("throat", "Throat-plane axis Mach: CFD follows Kliegel–Levine; the old Hall series fails below Rc/Rt ≈ 3."),
-                   ("sep", "Sea-level Cf of the three over-expanded cases."), ("mln", "MLN axis error vs rockmoc characteristics: first-order convergence.")):
+                   ("sep", "Sea-level Cf of the three over-expanded cases."), ("mln", "MLN axis error vs rockmoc characteristics.")):
         if k in figs:
             H.append(f'<img src="{figs[k]}" alt="{cap}"><p class=mute>{cap}</p>')
 
@@ -832,13 +833,13 @@ def write_html(rows, allchecks, sections, figs, v1):
     H.append(table(["#", "defect found by CFD", "fix", "effect on Isp error (CFD/rockmoc − 1), before → after"], [
         ["1", "Divergence loss applied twice (λ and ∫cos²θ)", "one geometric model chosen per contour", "cone 15°: +3.8 % → +0.24 %; Rao 100 %: +2.7 % → −0.03 %"],
         ["2", "Rao TOP exit-angle correlation sign; non-exact parabola", "exact quadratic Bézier, corrected correlation", "Rao 60 %: −3.3 % → −0.02 %"],
-        ["3", "Rao TOC built by stretching a TOP contour", "generated at target length", "Rao TOC 80 %: +2.2 % → −0.10 %"],
+        ["3", "Rao TOC built by stretching a TOP contour", "generated at target length", "Rao TOC 80 %: +2.2 % → −0.03 %"],
         ["4", "5.9° kinks on ideal/TIC throat arc", "exact arc resampling", "smooth wall"],
         ["5", "Separation on 1-D pressure; losses applied to ambient term", "Schmucker on MOC wall pressure, vacuum part separated", "sea-level Cf: −13.5 % → +0.17 % (Rao 80 %, 1 MPa)"],
         ["6", "Friction charged as full ∫τ_w dA", "exit control-volume BL loss (corrected and uncorrected walls)", "production bell: +0.78 % → +0.13 %; uncorrected wall: −0.9 % → +0.14 %"],
         ["7", "Planar MLN wall from heuristic steps (7.8 % too long)", "C+ / streamline intersections", "exit std 0.063 → 0.008"],
         ["8", "Hall series used at Rc/Rt 1.5–4", "Kliegel–Levine up to Rc/Rt 4", "throat Mach error 3–9 % → 0.3–2.4 %"],
-        ["9", "CLI default 40 characteristics", "80", "MLN axis rms 1.0 % → 0.64 %"],
+        ["9", "CLI default 40 characteristics", "80", "MLN axis rms at n = 40 / 80: 0.67 / 0.63 %"],
     ]))
     if "ba" in figs:
         H.append(f'<img src="{figs["ba"]}" alt="before/after">')
@@ -856,13 +857,10 @@ def write_html(rows, allchecks, sections, figs, v1):
     # 10 limitations
     H.append('<h2 id=s10>11. Limitations</h2><ul>')
     for t in [
-        "<b>MLN axis at ≤ 40 characteristics</b> (38 of the failed gated checks, including the frozen-gas and mesh-convergence MLN variants): rockmoc's "
-        "own discretization, first order in n (rms 3.8 / 2.0 / 1.0 / 0.64 % at n = 10 / 20 / 40 / 80). Passes at n = 80; the CLI default is now 80 and the API "
-        "default 160. The gates were kept at n = 40 to document the trend.",
-        "<b>Rao control-surface bell</b> (2 failed checks): MOC field Mach rms 1.4 % and flow-angle rms 0.9°; Isp +0.12 %. Most likely a weak internal "
-        "shock that the characteristic net does not carry.",
-        "<b>D-5377 cooled wall</b> (2 failed checks): the CFD (SST, cooled wall) under-predicts θ by 30–45 % against both the NASA survey and rockmoc; rockmoc is "
-        "within +5 to +25 % of the survey. A CFD turbulence-model limitation.",
+        "<b>MLN axis at n = 10</b> (6 failed checks): centre-line rms errors and field flow angle; a 10-ray net is too coarse. n = 20 and above pass.",
+        "<b>D-5377 cooled wall</b> (3 failed checks): CFD (SST) momentum thickness is 45 % below rockmoc on average and 39 % below the survey at x/d* = 3.665; "
+        "mass imbalance 0.43 % against a 0.2 % limit, so the run may not be steady. Turbulence closure is the likely, unproven, cause.",
+        "<b>Gate change</b>: centre-line max |Mach error| of MLN and ideal nozzles is informational (single-cell CFD focusing peak); the rms gates apply.",
         "<b>Conical nozzles</b>: rockmoc is 0.2 % low (mesh-independent); λ assumes source flow from a point.",
         "<b>Cuffel nozzle</b> (Rc/Rt = 0.625, 15° cone, air): Isp +0.39 % (inside the 1 % gate); same source-flow λ approximation, stronger with a tight throat.",
         "<b>Rao 80 % at 1 MPa (sea level)</b> is borderline: the exit wall pressure is 0.6 % above the Schmucker threshold; CFD separates only over the last 0.5 in ε. "
