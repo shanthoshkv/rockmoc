@@ -19,6 +19,9 @@ over secondary blogs when changing physics.
 | `NASA-TM-107285_nozzle_performance.pdf` | Arrington et al., Rao-code bell wall points (1996) | Rao TOC contour validation |
 | `Aspire_TOP_nozzle_Rao_chart.pdf` | Newlands, TOP note reproducing SP-8120 θ_N/θ_e chart (2017) | Rao angle validation |
 | `Kliegel_Levine_1969.pdf` | Transonic throat (Kliegel & Levine) | Sauer/Hall throat IVL |
+| *(not redistributed, © AIAA)* [NTRS 20040090513](https://ntrs.nasa.gov/citations/20040090513) | Hunter, separated flow in a 2-D C-D nozzle, A_e/A_t 1.797 (AIAA 98-3107, 1998, © AIAA; NTRS copy) | `_hunter_separation`: 1-D design M_e/NPR, shock M vs NPR |
+| `JPL-TR-32-415_Back_Massier_Gier_nozzle_heat_transfer.pdf` | Back, Massier & Gier, convective heat transfer in a C-D nozzle (JPL TR 32-415, 1965) | `_back65_pressure`: Table B-2 wall p/p_t vs A/A* |
+| `NASA-TR-R-6_Love_underexpanded_jet.pdf` | Love, Grigsby, Lee & Woodling, axisymmetric free jets (NASA TR R-6, 1959; NTRS 19980228067) | `_love59_jet`: Table II lip-fan θ, boundary M_j and initial angle, p_i/p_∞ = 2 |
 | `Seitzman_Nozzle_Geometries.pdf` | GaTech nozzle geometry notes | Rao / MOC overview |
 
 ## Download script notes

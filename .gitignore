@@ -170,3 +170,6 @@ paper/*.blg
 paper/rockmoc.pdf
 paper/arxiv_submission.tar.gz
 paper/__pycache__/
+
+# (c) AIAA, not redistributed; cite NTRS 20040090513
+refs/NASA-NTRS-20040090513_Hunter_AIAA98-3107_separated_nozzle.pdf

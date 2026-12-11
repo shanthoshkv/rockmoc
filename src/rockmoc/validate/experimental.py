@@ -23,6 +23,13 @@ SP-8120    NASA SP-8120 (1976) Rao θ_N/θ_e chart, 80 % bell, as reproduced in
            Newlands, Aspire Space TOP note (2017); read to ±1°.
 ANGELINO   Angelino (1964) centred-fan plug contour, derived here from mass
            conservation across each Mach line from the lip.
+HUNTER98   Hunter, AIAA 98-3107 (1998), NTRS 20040090513: 2-D C-D nozzle, A_e/A_t 1.797, separated flow.
+BACK65     Back, Massier & Gier, JPL TR 32-415 (1965), NTRS 19650010083: 30°–15° cooled nozzle,
+           air-like products, Table B-2 wall static pressure.
+RINGLEB    Ringleb (1940) exact planar hodograph flow (Chaplygin stream function, γ = 1.4),
+           closed form implemented here; characteristic invariants verified independently.
+LOVE59     Love, Grigsby, Lee & Woodling, NASA TR R-6 (1959), NTRS 19980228067: Table II
+           (p. 38), characteristic lip fan of a near-sonic jet (M_i = 1.0038) at p_i/p_∞ = 2.
 ZEBBICHE   T. Zebbiche, Doctorat d'État thesis, Univ. Blida (open PDF),
            axisymmetric MLN perfect-gas tables.
 """
@@ -520,6 +527,98 @@ def _two_phase() -> list[Check]:
     ]
 
 
+def _hunter_separation() -> list[Check]:
+    """Hunter AIAA 98-3107 (NTRS 20040090513): 1-D design point (p. 3) and shock Mach vs NPR (p. 7)."""
+    from rockmoc.analysis.separation import separated_cf
+
+    src, case = "HUNTER98 pp. 3, 7", "2-D C-D nozzle, A_e/A_t=1.797, γ=1.4"
+    Me = float(AIR.mach_from_area_ratio(1.797))
+    out = [Check("separation (Hunter)", case, "1-D design M_e", 2.07, Me, 0.005, src, note="paper: 1-D theory"),
+           Check("separation (Hunter)", case, "1-D design NPR", 8.78, float(AIR.pressure_ratio(Me)), 0.005, src,
+                 note="paper: 1-D theory")]
+    # shock M1 "estimated from p/p01" (approximate in the paper); Kalt-Badal criterion, empirical (±20-30 % in ε_sep)
+    for npr, m1 in ((1.4, 1.2), (1.6, 1.4), (1.8, 1.5)):
+        r = separated_cf(AIR, area_ratio=1.797, pc=npr * 101325.0, pa=101325.0, criterion="kalt_badal",
+                         recovery="none")
+        out.append(Check("separation (Hunter)", f"{case}, NPR {npr}", "separation-point M", m1, r.M_sep, 0.15, src,
+                         note="paper M1 approximate; Kalt–Badal criterion"))
+    return out
+
+
+def _back65_pressure() -> list[Check]:
+    """Subsonic wall p/p_t vs A/A* (JPL TR 32-415 Table B-2, test 319, p_t 35.9 psia): quasi-1-D isentropic."""
+    ref = ((2.939, 0.976), (2.255, 0.957), (1.631, 0.908), (1.235, 0.787))
+    return [Check("wall pressure (Back)", f"JPL TR 32-415 30°–15°, A/A*={a}", "p_w/p_t", pw,
+                  1.0 / float(AIR.pressure_ratio(float(AIR.mach_from_area_ratio(a, branch="subsonic")))), 0.01,
+                  "BACK65 Table B-2", informational=a < 1.3,
+                  note="γ=1.4; 1-D area ratio" + ("; near-throat 2-D flow, 1-D invalid" if a < 1.3 else ""))
+            for a, pw in ref]
+
+
+def _ringleb_unit_process() -> list[Check]:
+    """Planar interior unit process vs the exact Ringleb flow (units: stagnation sound speed 1, γ = 1.4)."""
+    from scipy.optimize import fsolve
+
+    from rockmoc.moc.mesh import interior_point
+    from rockmoc.moc.types import FlowPoint
+
+    g = 1.4
+    rho = lambda q: (1 - (g - 1) / 2 * q * q) ** (1 / (g - 1))  # noqa: E731
+    M_of = lambda q: q / math.sqrt(1 - (g - 1) / 2 * q * q)  # noqa: E731
+
+    def J(q):
+        c = math.sqrt(1 - (g - 1) / 2 * q * q)
+        return 1 / c + 1 / (3 * c**3) + 1 / (5 * c**5) - 0.5 * math.log((1 + c) / (1 - c))
+
+    def xy(q, k):  # hodograph (speed q, streamline k) -> physical plane
+        return (1 / q**2 - 2 / k**2) / (2 * rho(q)) + J(q) / 2, math.sqrt(1 - q * q / k**2) / (k * rho(q) * q)
+
+    def theta(q, k, e=1e-6):  # streamline (k = const) tangent, folded to (-90°, 90°]
+        (x1, y1), (x2, y2) = xy(q - e, k), xy(q + e, k)
+        return math.atan(math.tan(math.atan2(y2 - y1, x2 - x1)))
+
+    def exact(x, y, guess):
+        q, k = fsolve(lambda v: np.array(xy(*v)) - [x, y], guess, xtol=1e-12)
+        return theta(q, k), M_of(q)
+
+    def pt(x, y, th, M):
+        return FlowPoint(x=x, r=y, theta=th, nu=float(AIR.prandtl_meyer(M)), M=M, mu=math.asin(1 / M))
+
+    out, h, src = [], 5e-3, "RINGLEB (exact)"
+    for q0, k0 in ((1.1, 1.5), (1.3, 1.7), (1.5, 2.0)):
+        x0, y0, t0 = *xy(q0, k0), theta(q0, k0)
+        mu = math.asin(1 / M_of(q0))
+        ends = [(x0 - h * math.cos(t0 + s * mu), y0 - h * math.sin(t0 + s * mu)) for s in (-1, 1)]
+        A, B = (pt(x, y, *exact(x, y, (q0, k0))) for x, y in ends)
+        P = interior_point(A, B, AIR, delta=0.0)
+        th_e, M_e = exact(P.x, P.r, (q0, k0))
+        case = f"Ringleb M={M_of(q0):.2f}, step {h:g}"
+        out += [Check("planar MOC unit process", case, "θ at P [deg]", math.degrees(th_e), math.degrees(P.theta),
+                      0.01, src, rel=False, note="exact field evaluated at computed P"),
+                Check("planar MOC unit process", case, "M at P", M_e, P.M, 1e-3, src),
+                Check("planar MOC unit process", case, "|P − P_exact|/step", 0.0,
+                      math.hypot(P.x - x0, P.r - y0) / h, 0.05, src, rel=False)]
+    return out
+
+
+def _love59_jet() -> list[Check]:
+    """Love et al. TR R-6 Table II (PDF p. 44): near-sonic exit M_i = 1.0038, p_i/p_inf = 2, γ = 1.4."""
+    from rockmoc.jet import fully_expanded
+
+    Mi, case, src = 1.0038, "Love 1959 sonic jet, p_i/p_∞=2", "LOVE59 Table II"
+    nu_i = float(AIR.prandtl_meyer(Mi))
+    # boundary = last lip-fan ray (μ = 0.7155847 rad, θ = 0.2200859 rad); p_i/p_∞ = 2 -> p_0/p_∞
+    Mj, _ = fully_expanded(2.0 * float(AIR.pressure_ratio(Mi)), Mi)
+    out = [Check("underexpanded jet (Love)", case, "boundary M_j", 1 / math.sin(0.7155847), Mj, 0.005, src,
+                 note="M from tabulated Mach angle"),
+           Check("underexpanded jet (Love)", case, "initial boundary angle [rad]", 0.2200859,
+                 float(AIR.prandtl_meyer(Mj)) - nu_i, 0.005, src, note="ν(M_j) − ν(M_i)")]
+    for th, mu in ((0.05864305, 0.9948374), (0.1012291, 0.8901177), (0.1638864, 0.7853980)):
+        out.append(Check("underexpanded jet (Love)", case, f"lip-fan θ at μ={mu:.4f}", th,
+                         float(AIR.prandtl_meyer(1 / math.sin(mu))) - nu_i, 0.005, src, note="θ = ν − ν_i"))
+    return out
+
+
 def _euler_throat() -> list[Check]:
     """2-D Euler throat solver (Richardson-extrapolated) on Cuffel's Rc/Rt = 0.625 nozzle."""
     from rockmoc.moc.transonic_euler import cuffel_wall, solve_throat_extrapolated
@@ -537,7 +636,8 @@ def run_experimental_validation() -> list[Check]:
         warnings.simplefilter("ignore", MOCFallbackWarning)
         return [*_boundary_layer(), *_throat(), *_cone(), *_rao(), *_aerospike(), *_mln_invariants(),
                 *_separation(), *_internal_shock(), *_kinetics(), *_two_phase(), *_euler_throat(),
-                *_heat_transfer(), *_thrust_d293(), *_engine_rl10()]
+                *_heat_transfer(), *_thrust_d293(), *_engine_rl10(), *_hunter_separation(), *_back65_pressure(),
+                *_ringleb_unit_process(), *_love59_jet()]
 
 
 def experimental_report_markdown(rows: list[Check]) -> str:
