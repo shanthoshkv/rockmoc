@@ -323,7 +323,8 @@ def design_linear_plug(gas, *, area_ratio: float, throat_height: float, pc: floa
                        base_area=base, pb_pc=pb / pc)
 
     c0 = cf(0.0)
-    return {"x": x, "y": y, "wall_mach": M, "lip": (0.0, H), "exit_mach": Me,
+    return {"contour": Contour(x, y, M=M), "x": x, "y": y, "wall_mach": M,
+            "lip": (0.0, H), "exit_mach": Me,
             "length": float(x[-1] - x[0]), "base_height": base, "Cf_vac": c0,
             "thrust_per_span_N_m": c0 * pc * throat_height, "cf": cf}
 

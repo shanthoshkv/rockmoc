@@ -11,14 +11,19 @@ Example ``nozzle.toml``::
     # eps_max = 400           # real-gas table limit (area ratio); larger designs are rejected
 
     [design]
-    type = "ideal"            # mln | ideal | tic | rao
+    type = "ideal"            # mln | ideal | tic | rao | rao-toc | rao-top | conical |
+                              # aerospike | dual-bell | ed | linear-plug
     throat_radius = 0.05      # in [design] units (default m)
     units = "m"               # input length units: m | cm | mm | in | ft
     exit_mach = 3.0           # or: area_ratio = 4.9
     n_characteristics = 80
     throat_rc_over_rt = 1.5
-    truncate_fraction = 0.8   # tic
-    length_fraction = 0.8     # rao (fraction of 15° cone)
+    truncate_fraction = 0.8   # tic (default 0.8); aerospike, linear-plug (default full)
+    length_fraction = 0.8     # rao* (fraction of 15° cone)
+    # base_mach = 3.0         # dual-bell (required); area_ratio is then the total ε
+    # inflection_deg = 15.0   # dual-bell
+    # deflector_radius = 0.075  # ed, in [design] units (default 1.5 * throat_radius)
+    # throat_radius: aerospike/ed = radius of a circle of area A_t; linear-plug = throat height
 
     [propellants]             # RocketCEA real-gas table: γ(T), a, ρ, ν(M) vary along the nozzle
     ox = "LOX"
@@ -47,6 +52,7 @@ Example ``nozzle.toml``::
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -57,7 +63,10 @@ except ImportError:  # Python 3.10
 
 from rockmoc.exceptions import DesignError
 
-KINDS = ("mln", "ideal", "tic", "rao")
+# kinds that return a plain contour + dict instead of a DesignResult
+OTHER_KINDS = ("rao-top", "aerospike", "dual-bell", "ed", "linear-plug")
+KINDS = ("mln", "ideal", "tic", "rao", "rao-toc", "conical", *OTHER_KINDS)
+_EXTRA_KEYS = ("base_mach", "inflection_deg", "deflector_radius")
 FORMATS = ("csv", "txt", "cad", "sldcrv", "shell", "dxf", "openfoam", "json")
 
 
@@ -144,6 +153,8 @@ def _design_spec(spec: dict[str, Any]) -> tuple[Any, str, float]:
     d = dict(spec.get("design", {}))
     kind = d.pop("type", "mln")
     length_fraction = d.pop("length_fraction", 0.8)
+    for key in _EXTRA_KEYS:
+        d.pop(key, None)
     if kind != "tic":
         d.pop("truncate_fraction", None)
     elif "truncate_fraction" not in d:
@@ -175,24 +186,123 @@ def performance_from_spec(result: Any, spec: dict[str, Any]) -> dict | None:
         return None
     from rockmoc.analysis.atmosphere import pressure_at_altitude
 
+    pc, Tc, pa = _conditions(spec, pressure_at_altitude)
+    return result.performance(pc=pc, Tc=Tc, pa=pa)
+
+
+def _conditions(spec: dict[str, Any], at_altitude: Any = None) -> tuple[float, float, float]:
+    """``(pc, Tc, pa)`` from ``[performance]`` / ``[propellants]``, with defaults."""
+    if at_altitude is None:
+        from rockmoc.analysis.atmosphere import pressure_at_altitude as at_altitude
     p = spec.get("performance", {})
     _, Tc_cea = resolve_gas(spec)
-    pa = pressure_at_altitude(p["altitude"]) if "altitude" in p else p.get("pa", 0.0)
-    return result.performance(pc=p.get("pc", spec.get("propellants", {}).get("pc", 5e6)),
-                              Tc=p.get("Tc", Tc_cea or 3200.0), pa=pa)
+    pa = at_altitude(p["altitude"]) if "altitude" in p else p.get("pa", 0.0)
+    return (p.get("pc", spec.get("propellants", {}).get("pc", 5e6)),
+            p.get("Tc", Tc_cea or 3200.0), pa)
+
+
+@dataclass
+class ContourResult:
+    """Non-bell design wrapped so export / CLI treat it like a DesignResult."""
+
+    kind: str
+    contour: Any
+    info: dict[str, Any]
+    cf: Any = None  # pa [Pa] -> Cf
+    ref_area: float = 0.0  # thrust = Cf * pc * ref_area
+    extra: dict[str, Any] = field(default_factory=dict)  # file suffix -> Contour
+
+    def summary(self) -> dict[str, Any]:
+        return {"kind": self.kind, **self.info}
+
+    def performance(self, pc: float, Tc: float, pa: float = 0.0) -> dict | None:
+        if self.cf is None:
+            return None
+        cf = float(self.cf(pa))
+        key = "thrust_per_span_N_m" if self.kind == "linear-plug" else "thrust_N"
+        return {"pc_Pa": pc, "pa_Pa": pa, "Cf": cf, key: cf * pc * self.ref_area}
+
+
+def _build_other(ds: Any, kind: str, spec: dict[str, Any]) -> ContourResult:
+    import numpy as np
+
+    from rockmoc import advanced
+    from rockmoc.export import to_si
+
+    d = spec.get("design", {})
+    gas, Rt = ds.gas, ds.throat_radius
+    Me = ds.resolved_exit_mach()
+    eps = float(ds.area_ratio if ds.area_ratio is not None else gas.area_ratio(Me))
+    pc, Tc, pa = _conditions(spec)
+    trunc = d.get("truncate_fraction")
+    At = float(np.pi * Rt**2)
+
+    if kind == "rao-top":
+        from rockmoc.designers.rao import design_rao_top
+
+        contour, info = design_rao_top(gas, throat_radius=Rt, exit_mach=Me,
+                                       length_fraction=d.get("length_fraction", 0.8),
+                                       rc_over_rt=ds.throat_rc_over_rt)
+        return ContourResult(kind, contour, info)
+    if kind == "aerospike":
+        from rockmoc.aerospike.base_cowl import design_spike_with_cowl
+        from rockmoc.aerospike.lee_spike import design_spike_truncated
+
+        out = design_spike_with_cowl(Pc=pc, Tc=Tc, Pa=pa, gamma=float(gas.gamma_at_mach(1.0)),
+                                     molar_mass=8314.462618 / gas.R, expansion_ratio=eps,
+                                     Re=Rt * float(np.sqrt(eps)))
+        spike = out["spike"]
+        if trunc is not None and trunc < 1:
+            spike = design_spike_truncated(spike, length_fraction=trunc)
+        return ContourResult(kind, spike.contour, spike.summary(),
+                             cf=lambda p: advanced.spike_off_design(spike, p)["Cf"],
+                             ref_area=spike.At, extra={"_cowl": out["cowl"].contour})
+    if kind == "dual-bell":
+        if "base_mach" not in d:
+            raise DesignError("dual-bell needs base_mach (CLI: --base-mach)")
+        out = advanced.design_dual_bell(gas, Rt, base_mach=d["base_mach"], area_ratio=eps, pc=pc,
+                                        inflection_deg=d.get("inflection_deg", 10.0))
+        ref = At
+    elif kind == "ed":
+        # ponytail: default deflector 1.5 Rt is a placeholder; set deflector_radius for real designs
+        Rd = (to_si(d["deflector_radius"], d.get("units", "m"))
+              if "deflector_radius" in d else 1.5 * Rt)
+        out = advanced.design_expansion_deflection(gas, throat_area=At, deflector_radius=Rd,
+                                                   area_ratio=eps, pc=pc)
+        out["contour"] = out.pop("outer_wall")
+        ref = At
+    else:  # linear-plug
+        out = advanced.design_linear_plug(gas, area_ratio=eps, throat_height=Rt, pc=pc,
+                                          truncate=1.0 if trunc is None else trunc)
+        ref = Rt
+    info = {k: v for k, v in out.items() if isinstance(v, (int, float))}
+    return ContourResult(kind, out["contour"], info, cf=out["cf"], ref_area=ref)
 
 
 def build_design(spec: dict[str, Any]) -> Any:
-    """Run the design described by a spec dict; returns a DesignResult."""
+    """Run the design described by a spec dict; returns a DesignResult
+    (:class:`ContourResult` for ``OTHER_KINDS``)."""
     from rockmoc.designers import design_ideal, design_mln, design_tic
     from rockmoc.designers.rao_control import design_rao_control
 
     ds, kind, length_fraction = _design_spec(spec)
+    bl = spec.get("boundary_layer")
+    if kind in OTHER_KINDS:
+        if bl:
+            raise DesignError(f"[boundary_layer] is not supported for type {kind!r}")
+        return _build_other(ds, kind, spec)
     if kind == "rao":
         result = design_rao_control(ds, length_fraction=length_fraction)
+    elif kind == "rao-toc":
+        from rockmoc.designers.rao_toc import design_rao_toc
+
+        result = design_rao_toc(ds, length_fraction=length_fraction)
+    elif kind == "conical":
+        from rockmoc.designers.conical import design_conical
+
+        result = design_conical(ds)
     else:
         result = {"mln": design_mln, "ideal": design_ideal, "tic": design_tic}[kind](ds)
-    bl = spec.get("boundary_layer")
     if bl:
         result = result.with_boundary_layer(**bl)
     return result
@@ -208,24 +318,32 @@ def export_design(result: Any, spec: dict[str, Any]) -> list[Path]:
     name = e.get("name", "nozzle")
     units = e.get("units", spec.get("design", {}).get("units", "mm"))
     n = e.get("points")
+    formats = e.get("formats", ["csv"])
+    # shell offsets and the wedge mesh assume a bell (flow inside the wall)
+    bad = [f for f in formats if f in ("shell", "openfoam")]
+    if bad and getattr(result, "kind", None) in ("aerospike", "ed", "linear-plug"):
+        raise DesignError(f"formats {bad} are only for bell nozzles, not {result.kind!r}")
+    walls = {"": result.contour, **getattr(result, "extra", {})}
     written: list[Path] = []
-    for fmt in e.get("formats", ["csv"]):
-        if fmt == "csv":
-            written.append(ex.export_csv(result.contour, out / f"{name}.csv", units=units, n=n))
-        elif fmt == "txt":
-            written.append(ex.export_contour(result.contour, out / f"{name}.txt", units=units, n=n))
-        elif fmt == "cad":
-            written.append(ex.export_cad_points(result.contour, out / f"{name}_xyz.txt",
-                                                units=units, n=n))
-        elif fmt == "sldcrv":  # SolidWorks Insert > Curve > Curve Through XYZ Points
-            written.append(ex.export_cad_points(result.contour, out / f"{name}.sldcrv",
-                                                units=units, n=n))
+    for fmt in formats:
+        if fmt in ("csv", "txt", "cad", "sldcrv", "dxf"):
+            for tag, c in walls.items():
+                stem = f"{name}{tag}"
+                if fmt == "csv":
+                    p = ex.export_csv(c, out / f"{stem}.csv", units=units, n=n)
+                elif fmt == "txt":
+                    p = ex.export_contour(c, out / f"{stem}.txt", units=units, n=n)
+                elif fmt == "cad":
+                    p = ex.export_cad_points(c, out / f"{stem}_xyz.txt", units=units, n=n)
+                elif fmt == "sldcrv":  # SolidWorks Insert > Curve > Curve Through XYZ Points
+                    p = ex.export_cad_points(c, out / f"{stem}.sldcrv", units=units, n=n)
+                else:
+                    p = ex.export_dxf(c, out / f"{stem}.dxf", units=units,
+                                      mirror=e.get("mirror", False))
+                written.append(p)
         elif fmt == "shell":
             written.append(ex.export_shell(result.contour, out / f"{name}_shell.csv",
                                            e.get("thickness", 3.0), units=units, n=n))
-        elif fmt == "dxf":
-            written.append(ex.export_dxf(result.contour, out / f"{name}.dxf", units=units,
-                                         mirror=e.get("mirror", False)))
         elif fmt == "openfoam":
             of = e.get("openfoam", {})
             bm = out / name / "system" / "blockMeshDict"

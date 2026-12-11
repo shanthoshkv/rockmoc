@@ -6,6 +6,8 @@ Examples::
     rockmoc design --Me 3 --Rt 50 --in-units mm --units in --points 200 --export csv,txt
     rockmoc design --area-ratio 25 --propellants LOX/RP1 --of 2.4 --pc 7e6  # real gas + thrust
     rockmoc sweep --propellants LOX/RP1 --of 2.4 --pc 7e6 --vary gas_model=frozen,equilibrium
+    rockmoc design --type aerospike -e 8 -g 1.2 --pc 5e6                      # spike + cowl CSV
+    rockmoc design --type dual-bell -e 16 --base-mach 3 --inflection 15 -g 1.2
     rockmoc design --Me 3 --stdout > wall.csv                                # wall CSV to stdout
     rockmoc sweep --vary Me=2:4:5 --vary of=2.0:3.0:6 --propellants LOX/RP1 --pc 7e6 --out s.csv
     rockmoc sweep --vary pc_bar=30:100:8 --vary pe_pc=0.005,0.01 --jobs 4 --export csv -o cases
@@ -56,7 +58,12 @@ def _base() -> argparse.ArgumentParser:
     exp.add_argument("--pe-pc", type=float, help="design exit/chamber pressure ratio")
     b.add_argument("-n", "--n", type=int, default=80, help="number of characteristics (CFD: axis Mach rms <1 % needs n >= 80)")
     b.add_argument("--rc", type=float, default=1.5, help="throat Rc/Rt (ideal/tic)")
-    b.add_argument("--truncate", type=float, default=0.8, help="TIC length fraction of ideal")
+    b.add_argument("--truncate", type=float,
+                   help="length fraction kept: tic (default 0.8), aerospike/linear-plug (default full)")
+    b.add_argument("--base-mach", type=float, help="dual-bell base-bell exit Mach")
+    b.add_argument("--inflection", type=float, help="dual-bell inflection angle [deg] (default 10)")
+    b.add_argument("--deflector-radius", type=float,
+                   help="ed deflector radius [--in-units] (default 1.5 Rt)")
     b.add_argument("--length", type=float, default=0.8, help="Rao length fraction of 15° cone")
     b.add_argument("--pc", type=float, help="chamber pressure [Pa] → adds thrust/Isp/mdot")
     b.add_argument("--Tc", type=float, help="chamber temperature [K] (default: CEA, else 3200)")
@@ -117,6 +124,9 @@ def _spec_from_args(a: argparse.Namespace) -> dict:
     design = {"type": a.type, "throat_radius": a.Rt, "units": a.in_units,
               "n_characteristics": a.n, "throat_rc_over_rt": a.rc,
               "truncate_fraction": a.truncate, "length_fraction": a.length}
+    design.update(base_mach=a.base_mach, inflection_deg=a.inflection,
+                  deflector_radius=a.deflector_radius)
+    design = {k: v for k, v in design.items() if v is not None}
     if a.area_ratio is not None:
         design["area_ratio"] = a.area_ratio
     elif a.pe_pc is not None:

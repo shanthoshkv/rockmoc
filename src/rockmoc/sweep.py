@@ -132,6 +132,13 @@ def _run_case(args: tuple) -> dict:
         validate_spec(spec)
         res = build_design(spec)
         perf = performance_from_spec(res, spec)  # _apply guarantees [performance]
+        if export_dir and export_formats:
+            e = {**spec.get("export", {}), "formats": export_formats, "out_dir": str(export_dir),
+                 "name": f"case_{idx:04d}"}
+            export_design(res, {**spec, "export": e})
+        if not hasattr(res, "metrics"):  # ContourResult: no bell metrics
+            row.update({**res.summary(), **(perf or {})})
+            return row
         m = res.metrics
         Rt = res.spec.throat_radius
         gas = res.spec.gas
@@ -150,10 +157,6 @@ def _run_case(args: tuple) -> dict:
         )
         if "propellants" in spec and row["gas_model"] == "perfect":
             row["cea"] = _used_cea(spec)
-        if export_dir and export_formats:
-            e = {**spec.get("export", {}), "formats": export_formats, "out_dir": str(export_dir),
-                 "name": f"case_{idx:04d}"}
-            export_design(res, {**spec, "export": e})
     except Exception as exc:  # noqa: BLE001  # ponytail: one bad case must not kill the grid
         row["error"] = f"{type(exc).__name__}: {exc}"
     return row

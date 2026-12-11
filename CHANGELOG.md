@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- CLI / TOML `type`: `conical`, `rao-toc`, `rao-top`, `aerospike` (spike + cowl files),
+  `dual-bell`, `ed`, `linear-plug`, with `--base-mach`, `--inflection`, `--deflector-radius`.
+- `design_linear_plug` result has a `contour` key.
+
 ## 1.1.0 — engine sizing, advanced nozzles, measured-data validation
 
 ### Added

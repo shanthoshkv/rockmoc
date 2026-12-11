@@ -818,6 +818,11 @@ rockmoc design --type mln   --Me 2.5 --gamma 1.25 --Rt 0.05 --export csv,dxf --u
 rockmoc design --type ideal --area-ratio 25 --Rt 0.04 --export csv,openfoam -o out
 rockmoc design --type tic   --Me 4.0 --truncate 0.8 -o out
 rockmoc design --type rao   --Me 3.0 --gamma 1.25 --length 0.8 --export cad -o out
+rockmoc design --type conical --Me 3.0 -o out                     # also: rao-toc, rao-top
+rockmoc design --type aerospike -e 8 --pc 5e6 --truncate 0.2 -o out    # spike + cowl files
+rockmoc design --type dual-bell -e 16 --base-mach 3 --inflection 15 -g 1.2 -o out
+rockmoc design --type ed -e 8 --deflector-radius 0.07 -o out
+rockmoc design --type linear-plug -e 8 -o out                     # --Rt = throat height
 rockmoc run nozzle.toml          # reproducible TOML spec (see rockmoc/spec_io.py)
 rockmoc validate nozzle.toml     # check a spec without running the solver
 
